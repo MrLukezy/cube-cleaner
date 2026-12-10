@@ -228,6 +228,9 @@
     box(rot, pos, size, color, emissive = 0) {
       const gl = this.gl;
       const m = M4.fromRotPos(rot, pos);
+      if (size !== 1) {                      // 列主序：缩放旋转部分的三列
+        for (let c = 0; c < 3; c++) for (let r = 0; r < 3; r++) m[c * 4 + r] *= size;
+      }
       gl.uniformMatrix4fv(this.loc.uModel, false, m);
       gl.uniform1f(this.loc.uUseTex, 0);
       gl.uniform1f(this.loc.uEmissive, emissive);

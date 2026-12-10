@@ -3,8 +3,8 @@
   'use strict';
 
   const TILE = 160;
-  const COLS = 4;
-  const ROWS = 6;
+  let COLS = 4;          // 24 屏用 4×6；54 屏会自动扩到 8×7
+  let ROWS = 6;
   const GRID = 10;
 
   const ZONE = [
@@ -19,7 +19,7 @@
   const atlas = document.createElement('canvas');
   atlas.width = TILE * COLS;
   atlas.height = TILE * ROWS;
-  const actx = atlas.getContext('2d');
+  let actx = atlas.getContext('2d');
   actx.imageSmoothingEnabled = false;
 
   let tiles = [];
@@ -447,7 +447,17 @@
   /* ================= 对外 ================= */
   const Art = {
     TILE, GRID, ZONE, atlas,
+    get cols() { return COLS; },
+    get rows() { return ROWS; },
     init(count) {
+      // 按屏数重排图集（1×1×1 → 6 屏，2×2×2 → 24 屏，3×3×3 → 54 屏）
+      COLS = count <= 24 ? 4 : 8;
+      ROWS = Math.ceil(count / COLS);
+      atlas.width = TILE * COLS;
+      atlas.height = TILE * ROWS;
+      actx = atlas.getContext('2d');
+      actx.imageSmoothingEnabled = false;
+
       tiles = [];
       for (let i = 0; i < count; i++) {
         const c = document.createElement('canvas'); c.width = TILE; c.height = TILE;

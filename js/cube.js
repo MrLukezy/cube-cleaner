@@ -1,7 +1,10 @@
-/* cube.js — 2×2「屏幕魔方」的几何与状态
-   8 个角块，每块 3 块屏幕朝外 → 共 24 块屏幕。
-   扭一面 = 绕面法线把该面的 4 个角块整体转 90°。
-   屏幕内容跟着角块走，所以扭动会真正改变屏幕在立方体上的位置。 */
+/* cube.js — N×N×N「屏幕魔方」的几何与状态
+   N = 1 / 2 / 3：
+     N=1 → 1 个方块、6 块屏、12 条边（没有层可转）
+     N=2 → 8 个方块、24 块屏、48 条边（6 种层转）
+     N=3 → 26 个方块、54 块屏、108 条边（9 种层转，含 3 个中层 slice）
+   立方体的外轮廓永远是 [-1,1]³：方块边长 2/N，屏也就跟着变小。
+   屏幕内容跟着方块走，所以扭动会真正改变屏幕在立方体上的位置。 */
 (function (global) {
   'use strict';
 
@@ -69,16 +72,26 @@
   const OPPOSITE = { '-v': '+v', '+v': '-v', '-u': '+u', '+u': '-u' };
 
   class Cube {
-    constructor() {
+    constructor(N = 2) {
+      this.N = N;
+      this.half = 1 / N;            // 方块半边长 = 屏幕半宽
+      this.scale = 1 - 1 / N;       // 方块中心 = p * scale
       this.modules = [];
       this.screens = [];
+      const vals = [];
+      for (let i = 0; i < N; i++) vals.push(N === 1 ? 0 : (2 * i / (N - 1) - 1));
       let sid = 0;
-      for (const x of [-1, 1]) for (const y of [-1, 1]) for (const z of [-1, 1]) {
+      for (const x of vals) for (const y of vals) for (const z of vals) {
         const mod = { p: [x, y, z], R: IDENT.slice(), id: this.modules.length };
         mod.screens = {};
+        let faces = 0;
         for (const d of DIRS) {
-          // 只有朝外的三个方向有屏幕
-          if (d[0] * x + d[1] * y + d[2] * z !== 1) continue;
+          // 只有贴在外表面上的面才有屏幕：方块那个面正好落在立方体边界 ±1 上
+          const ai = Math.abs(d[0]) > 0.5 ? 0 : (Math.abs(d[1]) > 0.5 ? 1 : 2);
+          const pCoord = [x, y, z][ai];
+          const planeAt = pCoord * (1 - 1 / N) + Math.sign(d[ai]) * (1 / N);
+          if (Math.abs(Math.abs(planeAt) - 1) > 1e-6) continue;
+          faces++;
           const k = d.join(',');
           const s = {
             id: sid++,
@@ -90,7 +103,7 @@
           mod.screens[k] = s;
           this.screens.push(s);
         }
-        this.modules.push(mod);
+        if (faces > 0) this.modules.push(mod);   // 3×3×3 的正中心那块没有屏幕，不要
       }
       this.anim = null;
       this.preview = null;
@@ -113,14 +126,15 @@
     /* 屏幕的世界几何：中心、法线、u/v 轴、四角 */
     screenGeometry(s) {
       const t = this.moduleTransform(s.module);
-      const C = [t.p[0] * 0.5, t.p[1] * 0.5, t.p[2] * 0.5];
+      const sc = this.scale, hf = this.half, w = 2 * hf;
+      const C = [t.p[0] * sc, t.p[1] * sc, t.p[2] * sc];
       const d = mulV3(t.R, s.localDir);
       const u = mulV3(t.R, s.localU);
       const v = mulV3(t.R, s.localV);
       const P = (a, b) => [
-        C[0] + d[0] * 0.5 + u[0] * (a - 0.5) + v[0] * (b - 0.5),
-        C[1] + d[1] * 0.5 + u[1] * (a - 0.5) + v[1] * (b - 0.5),
-        C[2] + d[2] * 0.5 + u[2] * (a - 0.5) + v[2] * (b - 0.5)
+        C[0] + d[0] * hf + u[0] * (a - 0.5) * w + v[0] * (b - 0.5) * w,
+        C[1] + d[1] * hf + u[1] * (a - 0.5) * w + v[1] * (b - 0.5) * w,
+        C[2] + d[2] * hf + u[2] * (a - 0.5) * w + v[2] * (b - 0.5) * w
       ];
       return {
         C, d, u, v,
@@ -189,7 +203,7 @@
     twist(axis, layer, dir, duration = 280) {
       if (this.busy) return false;
       const set = this._layerModules(axis, layer);
-      if (set.size !== 4) return false;
+      if (set.size !== this.N * this.N || this.N < 2) return false;
       this.anim = { axis, layer, set, from: 0, to: dir * 90, t: 0, duration, commit: true, current: 0 };
       return true;
     }
@@ -198,7 +212,7 @@
     dragBegin(axis, layer) {
       if (this.busy) return false;
       const set = this._layerModules(axis, layer);
-      if (set.size !== 4) return false;
+      if (set.size !== this.N * this.N || this.N < 2) return false;
       this.preview = { axis, layer, set, angle: 0 };
       return true;
     }
@@ -248,10 +262,12 @@
 
     /* 屏幕所在的面（世界法线方向） */
     faceOf(screenId) {
-      const g = this.screenGeometry(this.screens[screenId]);
+      const s = this.screens[screenId];
+      const g = this.screenGeometry(s);
       const d = g.d;
       const axis = Math.abs(d[0]) > 0.5 ? 0 : (Math.abs(d[1]) > 0.5 ? 1 : 2);
-      return { axis, layer: Math.sign(d[axis]) || 1 };
+      // 转的是"这块屏所属方块"所在的那一层：N=3 时中间一圈就是中层 slice
+      return { axis, layer: s.module.p[axis] };
     }
 
     /* 从屏幕中心指向该面中心的向量（用于判断拖动方向） */

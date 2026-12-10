@@ -42,6 +42,7 @@
         <button data-twist="1">⟳ 转面</button>
       </div>
       <button id="btn-locate" title="把玩家所在的那一面转到正对镜头">◎ 定位</button>
+      <div id="gear-bar"></div>
       <button id="rot-mode" title="切换旋转手感">旋转：跟手</button>
     </div>
   </div>
@@ -57,7 +58,7 @@
   <!-- 开场 / 结算 -->
   <div id="wall" class="show">
     <div class="wall-card">
-      <div class="wall-kicker">RUBIK-LIKE SCREEN CUBE · WEB DEMO</div>
+      <div class="wall-kicker" id="lv-kicker">RUBIK-LIKE SCREEN CUBE</div>
       <h1>CUBE&nbsp;CLEANER</h1>
       <h2>方块清洁工</h2>
       <p class="blurb">
@@ -73,6 +74,7 @@
         <li><b>门</b> 每条边不一定有门 —— <em>出口要和下一块的入口对齐才走得过去</em></li>
         <li><b>视角</b> 拖动空白处 / 右键拖动</li>
       </ul>
+      <div id="lv-grid"></div>
       <button id="btn-start">开始清洁</button>
     </div>
   </div>
@@ -81,6 +83,7 @@
 <script src="js/gl.js"></script>
 <script src="js/cube.js"></script>
 <script src="js/art.js"></script>
+<script src="js/levels.js"></script>
 <script src="js/game.js"></script>
 </body>
 </html>

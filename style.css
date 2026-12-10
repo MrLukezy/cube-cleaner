@@ -202,3 +202,25 @@ body{
   touch-action:manipulation;
 }
 #btn-locate:active{transform:translateY(1px)}
+
+/* ---- 关卡选择 / 装备条 ---- */
+#lv-grid{
+  display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin:14px 0 16px;
+}
+#lv-grid button{
+  padding:7px 0;border-radius:8px;cursor:pointer;font-family:ui-monospace,monospace;
+  background:rgba(12,22,28,.9);border:1px solid rgba(127,243,208,.22);
+  color:#cfe6f2;font-size:12px;
+}
+#lv-grid button.locked{opacity:.32;cursor:not-allowed;border-color:rgba(255,255,255,.08)}
+#lv-grid button.now{border-color:#ffd98a;color:#ffd98a;box-shadow:0 0 0 1px rgba(255,217,138,.35) inset}
+#lv-grid button.done::after{content:' ✓';color:#7ff3d0}
+
+#gear-bar{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;justify-content:flex-end}
+#gear-bar button{
+  min-width:44px;height:36px;padding:0 10px;border-radius:999px;cursor:pointer;
+  background:rgba(10,20,28,.82);border:1px solid rgba(127,243,208,.28);
+  color:#bfe9dd;font-size:15px;font-family:ui-monospace,monospace;
+}
+#gear-bar button:disabled{opacity:.3}
+#gear-bar button .n{font-size:10px;color:#8fb3c9;margin-left:3px}

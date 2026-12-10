@@ -4,12 +4,20 @@
 
   const canvas = document.getElementById('gl');
   const R = new GLX.Renderer(canvas);
-  const cube = new Cube();
+
+  /* ---------------- 关卡 ---------------- */
+  const QS = new URLSearchParams(location.search);
+  const LV_NO = Math.max(1, Math.min(LEVELS.length, parseInt(QS.get('lv') || '1', 10) || 1));
+  const LV = levelById(LV_NO);
+  const N = LV.n;
+
+  const cube = new Cube(N);
   const GRID = Art.GRID;
   const CELL = 1 / GRID;
   const PR = 0.042;            // 机器人碰撞半径（屏幕坐标）
   const SPEED = 0.62;          // 屏/秒
   const SEAL_TIME = 2.4;       // 吸开一块封死屏所需秒数
+  const SLOW_FACTOR = 0.5;
 
   Art.init(cube.screens.length);
   R.setAtlas(Art.atlas, Art.atlas.width, Art.atlas.height);
@@ -60,12 +68,28 @@
     return g;
   }
 
-  const SEALED_IDS = [3, 8, 13, 17, 20, 22];
+  // 出生屏：前面（+Z）左下角那块 —— 任何 N 都有
+  const START_ID = (() => {
+    let best = null, bestKey = Infinity;
+    for (const s of cube.screens) {
+      const g = cube.screenGeometry(s);
+      if (g.d[2] < 0.5) continue;
+      const key = g.C[0] * 10 - g.C[1];      // x 最小、y 最小
+      if (key < bestKey) { bestKey = key; best = s; }
+    }
+    return best.id;
+  })();
 
-  const START_ID = cube.screens.find(s => {
-    const d = cube.screenGeometry(s).d;
-    return d[2] > 0.5 && cube.screenGeometry(s).C[0] < 0;
-  }).id;
+  // 封死屏：按关卡 id 做种子，从非出生屏里挑 LV.sealed 块（同一关永远同一张图）
+  const SEALED_IDS = (() => {
+    const r = seeded(LV.lv * 977 + 31);
+    const pool = cube.screens.filter(s => s.id !== 0).map(s => s.id);
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(r() * (i + 1));
+      const t = pool[i]; pool[i] = pool[j]; pool[j] = t;
+    }
+    return pool.slice(0, Math.min(LV.sealed, pool.length));
+  })();
 
   /* 门位：每条边开 / 不开。先长一棵生成树保证初始布局走得通，再随机加一批岔路 */
   // 关卡合法性自检：联通性 / 每个封死屏都有吸尘入口 / 解封后全图连通
@@ -166,7 +190,7 @@
       }
     }
     // 4) 随机补一批互通的门（成对开，单边开没有意义）
-    const r = seeded(startId * 13 + 7);
+    const r = seeded(LV.lv * 131 + startId * 13 + 7);
     const pairs = [];
     for (const s of cube.screens) {
       for (const d of EDGES) {
@@ -180,7 +204,7 @@
       if (r() < 0.26) { doors[s1][d1] = true; doors[s2][d2] = true; }
     }
     // 5) 单边门：我这边开着、对面那堵墙却没有门 —— 走不过去，只能扭一层换个对接
-    const r2 = seeded(startId * 31 + 5);
+    const r2 = seeded(LV.lv * 317 + startId * 31 + 5);
     const edges = [];                                    // 每条边只取一次，只开"一侧"
     for (const s of cube.screens) {
       if (s.sealed) continue;
@@ -218,7 +242,7 @@
     s.coins = [];
     const r = seeded(s.id * 3 + 1);
     if (!s.sealed) {
-      const n = 1 + Math.floor(r() * 2);
+      const n = Math.min(3, 1 + Math.floor(r() * (LV.stains || 2)));
       for (let i = 0; i < n; i++) {
         s.stains.push({ u: 0.25 + r() * 0.5, v: 0.25 + r() * 0.5, cleaned: false, work: 0 });
       }
@@ -235,7 +259,7 @@
   {
     const r = seeded(99);
     let placed = 0, tries = 0;
-    while (placed < 9 && tries < 400) {
+    while (placed < LV.slimes && tries < 400) {
       tries++;
       const s = cube.screens[Math.floor(r() * cube.screens.length)];
       if (s.sealed || s.id === player.screen) continue;
@@ -246,7 +270,7 @@
     }
     let coins = 0;
     tries = 0;
-    while (coins < 14 && tries < 500) {
+    while (coins < LV.coins && tries < 500) {
       tries++;
       const s = cube.screens[Math.floor(r() * cube.screens.length)];
       if (s.sealed) continue;
@@ -267,12 +291,21 @@
     sealedLeft: SEALED_IDS.length,
     vacId: null,
     spot: 0,
+    slowUntil: 0,
     hint: null,
     total: 0,
     t: 0,
     shake: 0
   };
   state.total = SEALED_IDS.length;
+
+  /* ---------------- 关卡进度 ---------------- */
+  const PROG_KEY = 'cc-progress';
+  let progress = (function () { try { return Math.max(1, +localStorage.getItem(PROG_KEY) || 1); } catch (e) { return 1; } })();
+  function saveProgress(n) { progress = Math.max(progress, n); try { localStorage.setItem(PROG_KEY, progress); } catch (e) {} }
+
+  const gearState = {};
+  for (const k of (LV.gears || [])) gearState[k] = { uses: k === 'boots' ? 2 : (k === 'slow' || k === 'repair' ? 1 : Infinity) };
 
   /* ---------------- 音效（极简合成） ---------------- */
   let actx = null;
@@ -846,6 +879,7 @@
       const a = cube.adj[me.id][dir];
       if (!a || a.nb !== targetId) continue;
       if (!doorAligned(me.id, dir)) continue;      // 隔墙吸不合理：必须真的对着一扇门
+      if (gearState.long && gearState.long.uses !== 0) return true;   // 长吸管：不用走到门口
       const p = DOOR_POS[dir];
       if (Math.hypot(player.u - p[0], player.v - p[1]) < 0.34) return true;
     }
@@ -934,7 +968,8 @@
   }
 
   /* 史莱姆 */
-  function updateEnts(dt) {
+  function updateEnts(dt0) {
+    const dt = (state.slowUntil && state.t < state.slowUntil) ? dt0 * SLOW_FACTOR : dt0;
     for (const e of ents) {
       const s = cube.screens[e.screen];
       let tx = e.dx, ty = e.dy;
@@ -968,10 +1003,18 @@
   }
 
   /* ---------------- 结束 ---------------- */
+  function rating() {
+    const t = state.time, tw = cube.twistCount;
+    if (tw <= LV.budget && t <= LV.target) return 'S';
+    if (tw <= LV.budget * 1.5) return 'A';
+    return 'B';
+  }
+
   function win() {
     state.running = false;
     const bonus = Math.max(0, 3000 - Math.floor(state.time) * 12);
     state.score += bonus;
+    saveProgress(LV.lv + 1);
     showWall('win', bonus);
   }
   function gameOver() {
@@ -992,8 +1035,16 @@
         '<div class="stat"><b>' + cube.twistCount + '</b><span>TWIST</span></div>' +
         '<div class="stat"><b>' + fmtTime(state.time) + '</b><span>TIME</span></div>' +
       '</div>' +
-      (kind === 'win' ? '<div class="blurb">时间奖励 +' + bonus + '</div>' : '<div class="blurb">被史莱姆撞了四次。</div>') +
-      '<button id="btn-again">再来一局</button>';
+      (kind === 'win'
+        ? '<div class="blurb">评级 <b style="color:#ffd98a;font-size:20px">' + rating() + '</b>' +
+          ' · 扭面 ' + cube.twistCount + '/' + (LV.budget != null ? LV.budget : '—') +
+          ' · 时间目标 ' + fmtTime(LV.target) + ' · 奖励 +' + bonus + '</div>'
+        : '<div class="blurb">被史莱姆撞了四次。</div>') +
+      (kind === 'win' && LV.lv < LEVELS.length
+        ? '<button id="btn-next">下一关 →</button><button id="btn-again" class="ghost-b">重玩</button>'
+        : '<button id="btn-again">' + (kind === 'win' ? '全部通关 · 再来一次' : '重试本关') + '</button>');
+    const nx = card.querySelector('#btn-next');
+    if (nx) nx.onclick = () => { location.search = '?lv=' + (LV.lv + 1); };
     card.querySelector('#btn-again').onclick = () => location.reload();
   }
 
@@ -1108,22 +1159,23 @@
     // 机身（角块是实体塑料块，扭面时露出来的侧面不能是纯黑，否则像"黑屏/破洞"）
     if (window.__noBodies !== true) for (const m of cube.modules) {
       const t = cube.moduleTransform(m);
-      R.box(t.R, [t.p[0] * 0.5, t.p[1] * 0.5, t.p[2] * 0.5], 0.96, [0.34, 0.38, 0.45], 0.18);
+      const sc = cube.scale, bs = 2 * cube.half * 0.96;
+      R.box(t.R, [t.p[0] * sc, t.p[1] * sc, t.p[2] * sc], bs, [0.34, 0.38, 0.45], 0.18);
     }
 
     // 屏幕
     for (const s of cube.screens) {
       const g = cube.screenGeometry(s);
-      const lift = 0.006, k = 0.955;
+      const lift = 0.012 * cube.half, k = 0.955;
       const cor = g.corners.map(c => {
         // 只对切向分量做内缩，法向保持在机身外
-        const tx = (c[0] - g.C[0]) - g.d[0] * 0.5;
-        const ty = (c[1] - g.C[1]) - g.d[1] * 0.5;
-        const tz = (c[2] - g.C[2]) - g.d[2] * 0.5;
+        const tx = (c[0] - g.C[0]) - g.d[0] * cube.half;
+        const ty = (c[1] - g.C[1]) - g.d[1] * cube.half;
+        const tz = (c[2] - g.C[2]) - g.d[2] * cube.half;
         return [
-          g.C[0] + g.d[0] * (0.5 + lift) + tx * k,
-          g.C[1] + g.d[1] * (0.5 + lift) + ty * k,
-          g.C[2] + g.d[2] * (0.5 + lift) + tz * k
+          g.C[0] + g.d[0] * (cube.half + lift) + tx * k,
+          g.C[1] + g.d[1] * (cube.half + lift) + ty * k,
+          g.C[2] + g.d[2] * (cube.half + lift) + tz * k
         ];
       });
       R.quad(cor, Art.uv(s.id), g.d, 1);
@@ -1196,7 +1248,7 @@
   }
 
   // 调试钩子（截图/自检用）
-  window.__cc = { cube, player, state, get ents() { return ents; }, cellSolid, pick, validateLevel, cam, R, Art, keys, update, twistFromPlayer, render, renderScreens, updateHUD, projectPx, chooseMove, inputVec, stepAxis, doorAligned, vacReach, startVacuum, get drag() { return drag; } };
+  window.__cc = { cube, player, state, get ents() { return ents; }, cellSolid, pick, validateLevel, cam, R, Art, keys, update, twistFromPlayer, render, renderScreens, updateHUD, projectPx, chooseMove, inputVec, stepAxis, doorAligned, vacReach, startVacuum, unseal, get drag() { return drag; } };
 
   /* ---------------- 启动 ---------------- */
   renderScreens();
@@ -1215,6 +1267,80 @@
     } catch (e) { actx = null; }
     beep(420, .12, 'square', .04);
   }
+  function paintTitle() {
+    const k = document.getElementById('lv-kicker');
+    if (k) k.textContent = 'LV.' + LV.lv + ' · ' + LV.name + ' · ' + LV.sub +
+      ' · 封死 ' + SEALED_IDS.length + ' 块' + (LV.budget ? ' · 扭面预算 ' + LV.budget : '');
+    const grid = document.getElementById('lv-grid');
+    if (grid) {
+      grid.innerHTML = '';
+      for (const L of LEVELS) {
+        const b = document.createElement('button');
+        b.textContent = L.lv + ' ' + L.name;
+        if (L.lv > progress) b.className = 'locked';
+        else if (L.lv < progress) b.className = 'done';
+        if (L.lv === LV.lv) b.className = (b.className + ' now').trim();
+        b.onclick = () => { if (L.lv <= progress) location.search = '?lv=' + L.lv; };
+        grid.appendChild(b);
+      }
+    }
+    const btn = document.getElementById('btn-start');
+    if (btn) btn.textContent = '开始第 ' + LV.lv + ' 关';
+  }
+  function sayHint(text) { state.hint = { text, until: performance.now() + 2000 }; }
+
+  const DIR_NAMES = ['-v', '+u', '+v', '-u'];
+  const MARK_COLORS = ['#ff6b8a', '#7ff3d0', '#e8b55a', '#a06bff'];
+  let markIdx = 0;
+
+  function useGear(k) {
+    const st = gearState[k];
+    if (!st || st.uses <= 0 || !state.running) return;
+    if (k === 'boots') {
+      const dir = DIR_NAMES[player.dir];
+      const a = cube.adj[player.screen] && cube.adj[player.screen][dir];
+      if (!a) { sayHint('这个方向没有相邻的屏'); return; }
+      player.screen = a.nb; player.u = 0.5; player.v = 0.5;
+      st.uses--; beep(720, .09, 'square', .05); sayHint('磁力靴：跨过去了');
+    } else if (k === 'marker') {
+      const s0 = cube.screens[player.screen];
+      s0.mark = s0.mark === MARK_COLORS[markIdx % 4] ? null : MARK_COLORS[markIdx % 4];
+      if (!s0.mark) markIdx++;
+      beep(520, .06, 'sine', .04); sayHint('贴纸：标了这块屏');
+    } else if (k === 'slow') {
+      state.slowUntil = state.t + 10; st.uses--; beep(300, .12, 'sine', .05); sayHint('时间减速 10 秒');
+    } else if (k === 'repair') {
+      player.hp = Math.min(5, player.hp + 2); st.uses--; beep(660, .12, 'sine', .05); sayHint('维修包：回 2 点血');
+    }
+    renderGearBar();
+  }
+
+  function renderGearBar() {
+    const bar = document.getElementById('gear-bar');
+    if (!bar) return;
+    bar.innerHTML = '';
+    if (gearState.long) {
+      const tag = document.createElement('button');
+      tag.innerHTML = '⟶<span class="n">常驻</span>';
+      tag.title = GEAR_INFO.long.name + ' · ' + GEAR_INFO.long.tip;
+      tag.disabled = true;
+      bar.appendChild(tag);
+    }
+    for (const k of (LV.gears || [])) {
+      const info = GEAR_INFO[k]; const st = gearState[k];
+      if (!info || !st || k === 'ghost' || k === 'long') continue;   // 长吸管是被动
+      const b = document.createElement('button');
+      b.innerHTML = info.icon + (st.uses !== Infinity ? '<span class="n">' + st.uses + '</span>' : '');
+      b.title = info.name + ' · ' + info.tip;
+      b.disabled = st.uses <= 0;
+      b.onclick = () => useGear(k);
+      bar.appendChild(b);
+    }
+  }
+  renderGearBar();
+
+  paintTitle();
+
   document.getElementById('btn-start').addEventListener('click', startGame);
   document.getElementById('wall').addEventListener('pointerdown', e => {
     if (e.target.tagName !== 'BUTTON') startGame();
