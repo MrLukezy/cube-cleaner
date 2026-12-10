@@ -440,7 +440,71 @@
   }
 
   // 旋转手感三选一：A 圆盘跟手（默认）/ B 直滑（拖多远转多少）/ C 整块转（当视角用）
-  let rotMode = (function () { try { return localStorage.getItem('cc-rot') || 'A'; } catch (e) { return 'A'; } })();
+  // slice = 按滑动方向转"那一层"（默认）；face = 让按住的那一面自转；view = 整块转视角
+  const ROT_MODES = ['slice', 'face', 'view'];
+  let rotMode = (function () {
+    try {
+      let v = localStorage.getItem('cc-rot') || 'slice';
+      if (v === 'A' || v === 'B') v = 'face';      // 兼容旧值
+      if (v === 'C') v = 'view';
+      return ROT_MODES.indexOf(v) >= 0 ? v : 'slice';
+    } catch (e) { return 'slice'; }
+  })();
+
+  /* ---- 层转：按"滑动方向"决定转哪一层 ---- */
+  function beginSliceDrag(hit, px, py) {
+    const g = cube.screenGeometry(hit.screen);
+    drag = {
+      mode: 'twist', slice: true,
+      hit, d: g.d, u: g.u, v: g.v,
+      P: hit.p,                       // 抓点（世界坐标）
+      x0: px, y0: py, lx: px, ly: py,
+      axis: null, layer: 0, angle: 0, moved: 0
+    };
+    return true;
+  }
+
+  // 方向定了再选层：横着拖 → 绕竖轴转"上面/下面"那层；竖着拖 → 绕横轴转"左/右"那层
+  function decideSlice(dx, dy) {
+    if (!drag || !drag.slice) return false;
+    const horiz = Math.abs(dx) >= Math.abs(dy);
+    const axisVec = horiz ? drag.v : drag.u;          // 旋转轴（世界轴）
+    const ai = Math.abs(axisVec[0]) > 0.5 ? 0 : (Math.abs(axisVec[1]) > 0.5 ? 1 : 2);
+    const layer = Math.sign(drag.P[ai]) || 1;         // 抓点在哪半边，就转那一层
+    if (!cube.dragBegin(ai, layer)) return false;
+    const n = [0, 0, 0]; n[ai] = layer;               // 这一层的朝外法线
+    const dotn = drag.P[0] * n[0] + drag.P[1] * n[1] + drag.P[2] * n[2];
+    const r = [drag.P[0] - n[0] * dotn, drag.P[1] - n[1] * dotn, drag.P[2] - n[2] * dotn];
+    const vel = cross(n, r);                          // 正角度时抓点的运动方向
+    const p0 = projectPx(drag.P);
+    const p1 = projectPx([drag.P[0] + vel[0] * 0.3, drag.P[1] + vel[1] * 0.3, drag.P[2] + vel[2] * 0.3]);
+    let tx = p1[0] - p0[0], ty = p1[1] - p0[1];
+    const tl = Math.hypot(tx, ty) || 1;
+    drag.tx = tx / tl; drag.ty = ty / tl;             // 屏幕上的切向
+    const pa = projectPx([n[0] * dotn, n[1] * dotn, n[2] * dotn]);
+    drag.rpx = Math.max(30, Math.hypot(p0[0] - pa[0], p0[1] - pa[1])) * 0.55;  // 抓点像素半径（带手感增益）
+    drag.axis = ai; drag.layer = layer;
+    return true;
+  }
+
+  function sliceMove(px, py) {
+    const dx = px - drag.lx, dy = py - drag.ly;
+    drag.moved += Math.hypot(dx, dy);
+    drag.lx = px; drag.ly = py;
+    if (drag.axis === null) {          // 注意 axis=0 也是合法值，别用 !drag.axis
+      if (drag.moved < 8) return;
+      if (!decideSlice(px - drag.x0, py - drag.y0)) { drag.axis = undefined; drag.moved = 0; return; }
+      // 定层之前那一段位移也算进去，手指一动层就动
+      const sx = px - drag.x0, sy = py - drag.y0;
+      drag.angle = (sx * drag.tx + sy * drag.ty) / drag.rpx * (180 / Math.PI);
+      cube.dragTo(drag.angle);
+      return;
+    }
+    if (!dx && !dy) return;
+    const along = dx * drag.tx + dy * drag.ty;
+    drag.angle = Math.max(-96, Math.min(96, drag.angle + along / drag.rpx * (180 / Math.PI)));
+    cube.dragTo(drag.angle);
+  }
 
   function beginTwistDrag(e, hit, px, py) {
     const f = cube.faceOf(hit.screen.id);
@@ -477,12 +541,12 @@
   if (locateBtn) locateBtn.addEventListener('click', () => { if (state.running) locatePlayer(); });
 
   const rotBtn = document.getElementById('rot-mode');
-  const ROT_LABEL = { A: '旋转：跟手', B: '旋转：直滑', C: '旋转：视角' };
-  function syncRotBtn() { if (rotBtn) rotBtn.textContent = ROT_LABEL[rotMode] || ROT_LABEL.A; }
+  const ROT_LABEL = { slice: '旋转：层转', face: '旋转：整面', view: '旋转：视角' };
+  function syncRotBtn() { if (rotBtn) rotBtn.textContent = ROT_LABEL[rotMode] || ROT_LABEL.slice; }
   if (rotBtn) {
     syncRotBtn();
     rotBtn.addEventListener('click', () => {
-      rotMode = rotMode === 'A' ? 'B' : rotMode === 'B' ? 'C' : 'A';
+      rotMode = ROT_MODES[(ROT_MODES.indexOf(rotMode) + 1) % ROT_MODES.length];
       try { localStorage.setItem('cc-rot', rotMode); } catch (e) {}
       syncRotBtn();
       beep(320, .06, 'sine', .03);
@@ -496,19 +560,20 @@
     const rect = canvas.getBoundingClientRect();
     const px = e.clientX - rect.left, py = e.clientY - rect.top;
     const hit = pick(px, py);
-    if (e.button === 2 || !hit || rotMode === 'C') { startOrbit(e); return; }
+    if (e.button === 2 || !hit || rotMode === 'view') { startOrbit(e); return; }
     // 封死屏上的「吸尘」是按钮：点一下开吸，拖则不扭面
     if (cube.screens[hit.screen.id].sealed) {
       drag = { mode: 'vacTap', id: hit.screen.id, sx: px, sy: py, ox: px, oy: py, hit, moved: 0 };
       return;
     }
-    if (!beginTwistDrag(e, hit, px, py)) startOrbit(e);
+    const ok = rotMode === 'slice' ? beginSliceDrag(hit, px, py) : beginTwistDrag(e, hit, px, py);
+    if (!ok) startOrbit(e);
   });
 
 
   function twistMove(px, py) {
       const dx = px - (drag.lx ?? px), dy = py - (drag.ly ?? py);
-      if (rotMode === 'B') {
+      if (rotMode === 'face') {
         // 直滑：按下那一刻认准方向，之后手指沿它走多远、面就转多少；反着拖会转回来
         if (!drag.armed) {
           const rx = px - drag.x0, ry = py - drag.y0;
@@ -571,9 +636,10 @@
       // 拖起来就不是"点按钮"了 —— 转成扭面，别让封死屏上的拖动变成没反应
       if (drag.moved > 12 && drag.hit) {
         const hit = drag.hit, ox = drag.ox, oy = drag.oy;
-        if (beginTwistDrag(null, hit, ox, oy)) {
+        const ok = rotMode === 'slice' ? beginSliceDrag(hit, ox, oy) : beginTwistDrag(null, hit, ox, oy);
+        if (ok) {
           drag.lx = ox; drag.ly = oy;
-          twistMove(px, py);        // 把已经拖出来的这段位移补上
+          (drag.slice ? sliceMove : twistMove)(px, py);   // 把已经拖出来的这段位移补上
         }
       }
       return;
@@ -586,7 +652,7 @@
       return;
     }
 
-    if (drag.mode === 'twist') { twistMove(px, py); return; }
+    if (drag.mode === 'twist') { (drag.slice ? sliceMove : twistMove)(px, py); return; }
   });
 
   function endDrag() {
@@ -976,7 +1042,7 @@
       st.reach = s.sealed ? vacReach(s.id) : false;
       st.twisting = !!(twSet && twSet.has(s.module.id));
       st.spot = s.id === player.screen && state.spot > performance.now();
-      st.hover = !!(hoverLayer && s.module.p[hoverLayer.axis] === hoverLayer.layer && !cube.busy);
+      st.hover = !!(rotMode !== 'slice' && hoverLayer && s.module.p[hoverLayer.axis] === hoverLayer.layer && !cube.busy);
       st.sig = sigOf(s, st.twisting, st.hover, st.spot);
       if (Art.draw(s, st)) Art.upload(R, s.id);
     }
