@@ -6,6 +6,13 @@
   const R = new GLX.Renderer(canvas);
 
   /* ---------------- 关卡 ---------------- */
+  // 兜底：万一 js/levels.js 没加载到（旧缓存里的 index.html 不带它），也不要整个游戏挂掉
+  if (!window.LEVELS) {
+    window.LEVELS = [{ lv: 1, n: 2, name: '立方', sub: '2×2×2', sealed: 3, slimes: 3, coins: 6, stains: 3, budget: 4, target: 150, gears: [] }];
+  }
+  if (!window.GEAR_INFO) window.GEAR_INFO = {};
+  if (!window.levelById) window.levelById = (lv) => window.LEVELS[0];
+
   const QS = new URLSearchParams(location.search);
   const PROG0 = (function () { try { return Math.max(1, +localStorage.getItem('cc-progress') || 1); } catch (e) { return 1; } })();
   const LV_NO = Math.max(1, Math.min(PROG0, Math.min(LEVELS.length, parseInt(QS.get('lv') || String(PROG0), 10) || 1)));

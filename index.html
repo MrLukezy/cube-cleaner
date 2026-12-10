@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>CUBE CLEANER · 方块清洁工</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=20261211a">
 </head>
 <body>
 <div id="app">
@@ -80,10 +80,29 @@
   </div>
 </div>
 
-<script src="js/gl.js"></script>
-<script src="js/cube.js"></script>
-<script src="js/art.js"></script>
-<script src="js/levels.js"></script>
-<script src="js/game.js"></script>
+<div id="boot-err" style="display:none;position:fixed;left:12px;right:12px;bottom:12px;z-index:99;
+  padding:10px 12px;border-radius:10px;background:rgba(60,10,14,.94);border:1px solid #ff6b8a;
+  color:#ffd7de;font:12px/1.5 ui-monospace,monospace;white-space:pre-wrap"></div>
+<script>
+  // 脚本加载/运行出错时给一句人话，而不是"点了没反应"
+  (function () {
+    function show(msg) {
+      var el = document.getElementById('boot-err');
+      if (!el) return;
+      el.style.display = 'block';
+      el.textContent = '页面没启动起来：' + msg + '\n请强制刷新（下拉刷新 / Ctrl+Shift+R）再试';
+    }
+    window.addEventListener('error', function (e) {
+      if (e && e.target && e.target.tagName === 'SCRIPT') show('脚本没加载到 ' + (e.target.src || ''));
+      else if (e && e.message) show(e.message);
+    }, true);
+    window.addEventListener('unhandledrejection', function (e) { show(String(e.reason)); });
+  })();
+</script>
+<script src="js/gl.js?v=20261211a"></script>
+<script src="js/cube.js?v=20261211a"></script>
+<script src="js/art.js?v=20261211a"></script>
+<script src="js/levels.js?v=20261211a"></script>
+<script src="js/game.js?v=20261211a"></script>
 </body>
 </html>
