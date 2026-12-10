@@ -232,7 +232,19 @@
     return doors;
   }
 
-  for (const s of cube.screens) s.sealed = SEALED_IDS.indexOf(s.id) >= 0;
+  const LOCKED_IDS = (() => {
+    const k = LV.locked || 0;
+    if (!k) return [];
+    const r = seeded(LV.lv * 613 + 7);
+    const pool = cube.screens.filter(s => s.id !== 0 && SEALED_IDS.indexOf(s.id) < 0).map(s => s.id);
+    for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); const t = pool[i]; pool[i] = pool[j]; pool[j] = t; }
+    return pool.slice(0, Math.min(k, pool.length));
+  })();
+
+  for (const s of cube.screens) {
+    s.locked = LOCKED_IDS.indexOf(s.id) >= 0;
+    s.sealed = SEALED_IDS.indexOf(s.id) >= 0 || s.locked;
+  }
   const doors = buildDoors(START_ID);
 
   for (const s of cube.screens) {
@@ -289,18 +301,19 @@
     started: false,
     score: 0,
     time: 0,
-    sealedLeft: SEALED_IDS.length,
+    sealedLeft: SEALED_IDS.length + LOCKED_IDS.length,
     vacId: null,
     spot: 0,
     slowUntil: 0,
     coinsLeft: 0,
+    gearCross: 0,
     coinsTotal: 0,
     hint: null,
     total: 0,
     t: 0,
     shake: 0
   };
-  state.total = SEALED_IDS.length;
+  state.total = SEALED_IDS.length + LOCKED_IDS.length;
   state.coinsLeft = cube.screens.reduce((a, s) => a + s.coins.length, 0);
   state.coinsTotal = state.coinsLeft;
 
@@ -310,7 +323,7 @@
   function saveProgress(n) { progress = Math.max(progress, n); try { localStorage.setItem(PROG_KEY, progress); } catch (e) {} }
 
   const gearState = {};
-  for (const k of (LV.gears || [])) gearState[k] = { uses: k === 'boots' ? 2 : (k === 'slow' || k === 'repair' ? 1 : Infinity) };
+  for (const k of (LV.gears || [])) gearState[k] = { uses: (k === 'boots' || k === 'ghost') ? (k === 'ghost' ? 3 : 2) : (k === 'slow' || k === 'repair' || k === 'key' ? 1 : Infinity) };
 
   /* ---------------- 音效（极简合成） ---------------- */
   let actx = null;
@@ -878,6 +891,7 @@
 
   // 小人得站在这块封死屏相邻的那块屏上，而且人要走到那条边的门口，才够得着
   function vacReach(targetId) {
+    if (cube.screens[targetId] && cube.screens[targetId].locked) return false;
     if (!state.running) return false;
     const me = cube.screens[player.screen];
     for (const dir of ['-u', '+u', '-v', '+v']) {
@@ -909,6 +923,11 @@
   function startVacuum(id) {
     const s = cube.screens[id];
     if (!s || !s.sealed || !state.running) return;
+    if (s.locked) {
+      state.hint = { text: '这块屏上锁了 —— 带「万能钥匙」到门口开', until: performance.now() + 2400 };
+      beep(110, .09, 'sine', .03);
+      return;
+    }
     if (!vacReach(id)) {
       state.hint = { text: '走到这块屏旁边的门口才吸得到', until: performance.now() + 2200 };
       beep(110, .09, 'sine', .03);
@@ -1011,6 +1030,7 @@
   /* ---------------- 结束 ---------------- */
   function rating() {
     const t = state.time, tw = cube.twistCount;
+    if (state.gearCross > 0) return 'C';          // 靠磁靴/钥匙硬开过去的
     if (tw <= LV.budget && t <= LV.target) return 'S';
     if (tw <= LV.budget * 1.5) return 'A';
     return 'B';
@@ -1322,7 +1342,7 @@
       const a = cube.adj[player.screen] && cube.adj[player.screen][dir];
       if (!a) { sayHint('这个方向没有相邻的屏'); return; }
       player.screen = a.nb; player.u = 0.5; player.v = 0.5;
-      st.uses--; beep(720, .09, 'square', .05); sayHint('磁力靴：跨过去了');
+      st.uses--; state.gearCross++; beep(720, .09, 'square', .05); sayHint('磁力靴：跨过去了');
     } else if (k === 'marker') {
       const s0 = cube.screens[player.screen];
       s0.mark = s0.mark === MARK_COLORS[markIdx % 4] ? null : MARK_COLORS[markIdx % 4];
@@ -1330,6 +1350,38 @@
       beep(520, .06, 'sine', .04); sayHint('贴纸：标了这块屏');
     } else if (k === 'slow') {
       state.slowUntil = state.t + 10; st.uses--; beep(300, .12, 'sine', .05); sayHint('时间减速 10 秒');
+    } else if (k === 'key') {
+      const dirs = ['-u', '+u', '-v', '+v'];
+      let target = null;
+      for (const d of dirs) {
+        const a = cube.adj[player.screen] && cube.adj[player.screen][d];
+        if (!a) continue;
+        const s1 = cube.screens[a.nb];
+        if (s1 && s1.locked) { target = s1; break; }
+      }
+      if (!target) { sayHint('旁边没有上锁的屏'); return; }
+      target.locked = false;
+      unseal(target);
+      st.uses--; state.gearCross++;
+      sayHint('万能钥匙：开了一扇锁');
+    } else if (k === 'ghost') {
+      if (N < 2) { sayHint('这一档没有层可以转'); return; }
+      const f = cube.faceOf(player.screen);
+      const inLayer = (c) => c.screens.filter(s => s.module.p[f.axis] === f.layer);
+      const pass = (c) => {
+        let n = 0;
+        for (const s of inLayer(c)) for (const d of ['-u', '+u', '-v', '+v']) {
+          const a = c.adj[s.id] && c.adj[s.id][d];
+          if (!a) continue;
+          if (s.doors[d] && c.screens[a.nb].doors[a.type]) n++;
+        }
+        return n;
+      };
+      const b = pass(cube);
+      const p1 = pass(cube.simulateTwist(f.axis, f.layer, +1));
+      const p2 = pass(cube.simulateTwist(f.axis, f.layer, -1));
+      st.uses--;
+      state.hint = { text: '预演：本层通路 ' + b + ' 条 ｜ 扭 +90° → ' + p1 + ' ｜ 扭 -90° → ' + p2, until: performance.now() + 6000 };
     } else if (k === 'repair') {
       player.hp = Math.min(5, player.hp + 2); st.uses--; beep(660, .12, 'sine', .05); sayHint('维修包：回 2 点血');
     }
@@ -1349,7 +1401,7 @@
     }
     for (const k of (LV.gears || [])) {
       const info = GEAR_INFO[k]; const st = gearState[k];
-      if (!info || !st || k === 'ghost' || k === 'long') continue;   // 长吸管是被动
+      if (!info || !st || k === 'long') continue;   // 长吸管是被动
       const b = document.createElement('button');
       b.innerHTML = info.icon + (st.uses !== Infinity ? '<span class="n">' + st.uses + '</span>' : '');
       b.title = info.name + ' · ' + info.tip;

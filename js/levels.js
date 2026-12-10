@@ -23,14 +23,14 @@
     { lv: 7,  n: 2, name: '磁靴',   sub: '2×2×2', sealed: 3, slimes: 4, coins: 7,  stains: 3, budget: 6,  target: 200, gears: ['long', 'boots'] },
     { lv: 8,  n: 2, name: '贴纸',   sub: '2×2×2', sealed: 4, slimes: 5, coins: 8,  stains: 4, budget: 7,  target: 230, gears: ['boots', 'marker'] },
     { lv: 9,  n: 2, name: '六面',   sub: '2×2×2', sealed: 6, slimes: 5, coins: 8,  stains: 4, budget: 8,  target: 260, gears: ['marker', 'repair'] },
-    { lv: 10, n: 2, name: '钥匙',   sub: '2×2×2', sealed: 4, slimes: 6, coins: 9,  stains: 4, budget: 9,  target: 280, gears: ['boots', 'repair'] },
+    { lv: 10, n: 2, name: '钥匙',   sub: '2×2×2', sealed: 4, slimes: 6, coins: 9,  stains: 4, budget: 9,  target: 280, locked: 1, gears: ['key', 'repair'] },
     { lv: 11, n: 2, name: '预演',   sub: '2×2×2', sealed: 5, slimes: 6, coins: 9,  stains: 4, budget: 10, target: 300, gears: ['marker', 'ghost'] },
     { lv: 12, n: 2, name: '巡逻',   sub: '2×2×2', sealed: 4, slimes: 8, coins: 9,  stains: 4, budget: 11, target: 320, gears: ['boots', 'slow'] },
 
     // ---- 第三章 · 三维 3×3×3（27 块 · 54 屏 · 108 边 · 9 种层转，含中层）----
     { lv: 13, n: 3, name: '三阶',   sub: '3×3×3', sealed: 5, slimes: 6, coins: 10, stains: 5, budget: 10, target: 330, gears: ['long', 'repair'] },
     { lv: 14, n: 3, name: '中层',   sub: '3×3×3', sealed: 6, slimes: 6, coins: 10, stains: 5, budget: 12, target: 360, gears: ['marker', 'boots'] },
-    { lv: 15, n: 3, name: '54屏',   sub: '3×3×3', sealed: 9, slimes: 7, coins: 12, stains: 5, budget: 13, target: 400, gears: ['marker', 'ghost'] },
+    { lv: 15, n: 3, name: '54屏',   sub: '3×3×3', sealed: 9, slimes: 7, coins: 12, stains: 5, budget: 13, target: 400, locked: 1, gears: ['marker', 'ghost'] },
     { lv: 16, n: 3, name: '拼图王', sub: '3×3×3', sealed: 6, slimes: 8, coins: 12, stains: 5, budget: 14, target: 420, gears: ['boots', 'slow'] },
     { lv: 17, n: 3, name: '限时',   sub: '3×3×3', sealed: 5, slimes: 7, coins: 10, stains: 5, budget: 15, target: 430, gears: ['slow', 'repair'] },
     { lv: 18, n: 3, name: '断电',   sub: '3×3×3', sealed: 4, slimes: 6, coins: 10, stains: 4, budget: 16, target: 450, gears: ['marker', 'repair'] },
@@ -43,6 +43,7 @@
     boots:  { icon: '⇢', name: '磁力靴',  tip: '跨过一条没门的边（每关 2 次）' },
     marker: { icon: '◆', name: '标记贴纸', tip: '给脚下的屏上色' },
     ghost:  { icon: '◌', name: '幽灵预演', tip: '看扭这一层之后门会怎么对接' },
+    key:    { icon: '⚿', name: '万能钥匙',  tip: '开掉一扇上锁的屏（每关 1 次）' },
     slow:   { icon: '⏱', name: '时间减速', tip: '史莱姆减速 10 秒（每关 1 次）' },
     repair: { icon: '✚', name: '维修包',  tip: '回 2 点血（每关 1 次）' }
   };

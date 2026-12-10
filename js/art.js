@@ -354,16 +354,17 @@
       ctx.fillRect(bx, by + bh * (1 - pr), bw, bh * pr);
       ctx.restore();
     }
-    ctx.strokeStyle = on ? 'rgba(255,196,92,' + pulse + ')' : 'rgba(120,140,160,.55)';
+    ctx.strokeStyle = on ? (screen.locked ? 'rgba(255,217,138,' + pulse + ')' : 'rgba(255,196,92,' + pulse + ')') : 'rgba(120,140,160,.55)';
     ctx.lineWidth = 2.5;
     rr(ctx, bx, by, bw, bh, 12); ctx.stroke();
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
+    const label = screen.locked ? '上锁' : '吸尘';
     ctx.font = 'bold 21px ui-monospace, monospace';
     ctx.fillStyle = 'rgba(2,10,12,.85)';
-    ctx.fillText('吸尘', 1.5, 3.5);               // 投影，保证在任何底色上都看得清
-    ctx.fillStyle = on ? '#eaffff' : 'rgba(196,212,226,.66)';
-    ctx.fillText('吸尘', 0, 2);
+    ctx.fillText(label, 1.5, 3.5);               // 投影，保证在任何底色上都看得清
+    ctx.fillStyle = on ? (screen.locked ? '#ffd98a' : '#eaffff') : 'rgba(196,212,226,.66)';
+    ctx.fillText(label, 0, 2);
     if (pr > 0) {
       ctx.font = 'bold 10px ui-monospace, monospace';
       ctx.fillStyle = '#9dffe9';
@@ -372,7 +373,7 @@
     if (!on) {                                      // 够不着：告诉玩家该站哪
       ctx.font = 'bold 9px ui-monospace, monospace';
       ctx.fillStyle = 'rgba(200,214,228,.7)';
-      ctx.fillText('走到门口', 0, by + bh + 11);
+      ctx.fillText(screen.locked ? '带钥匙来开' : '走到门口', 0, by + bh + 11);
     }
     ctx.textBaseline = 'alphabetic';
     ctx.restore();

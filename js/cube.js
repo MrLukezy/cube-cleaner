@@ -260,6 +260,24 @@
 
     get busy() { return !!(this.anim || this.preview); }
 
+    /* 预演：返回"扭完这一层之后"的一个临时 Cube（纯函数，不动当前状态） */
+    simulateTwist(axis, layer, dir) {
+      const c = new Cube(this.N);
+      for (const m of c.modules) {
+        const src = this.modules[m.id];
+        m.p = src.p.slice(); m.R = src.R.slice();
+      }
+      const M = rotAxis(axis, dir * 90 * layer);
+      for (const m of c.modules) {
+        if (m.p[axis] !== layer) continue;
+        m.R = mulM3(M, m.R).map(n => Math.round(n));
+        m.p = mulV3(M, m.p).map(n => Math.round(n));
+      }
+      for (const sc of c.screens) sc.doors = this.screens[sc.id].doors;
+      c.rebuildAdjacency();
+      return c;
+    }
+
     /* 屏幕所在的面（世界法线方向） */
     faceOf(screenId) {
       const s = this.screens[screenId];
