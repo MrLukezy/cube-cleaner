@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>CUBE CLEANER · 方块清洁工</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <canvas id="gl"></canvas>
+
+  <!-- 扫描线 / 暗角 -->
+  <div class="overlay scan"></div>
+  <div class="overlay vignette"></div>
+
+  <!-- 顶部 HUD -->
+  <header id="hud">
+    <div class="hud-cell"><b id="hud-score">0</b><span>SCORE</span></div>
+    <div class="hud-cell"><b id="hud-twist">0</b><span>TWIST</span></div>
+    <div class="hud-cell"><b id="hud-clean">0/0</b><span>SEALED</span></div>
+    <div class="hud-cell hearts"><b id="hud-heart">♥♥♥♥</b><span>VAC</span></div>
+    <div class="hud-cell"><b id="hud-time">0:00</b><span>TIME</span></div>
+  </header>
+
+  <!-- 目标条 -->
+  <div id="objective"><i></i><span>门没对上就走不过去 —— 转一层让出口对准入口</span></div>
+
+  <!-- 底部触屏控件 -->
+  <div id="pad">
+    <div id="stick" aria-label="移动摇杆">
+      <div class="stick-ring"></div>
+      <i class="stick-dir n">▲</i>
+      <i class="stick-dir e">▶</i>
+      <i class="stick-dir s">▼</i>
+      <i class="stick-dir w">◀</i>
+      <div class="stick-knob"></div>
+    </div>
+    <div class="acts">
+      <div class="twist-row">
+        <button data-twist="-1">⟲ 转面</button>
+        <button data-twist="1">⟳ 转面</button>
+      </div>
+      <button id="rot-mode" title="切换旋转手感">旋转：跟手</button>
+    </div>
+  </div>
+
+  <!-- 右下角提示 -->
+  <div id="tips">
+    <span>摇杆 / WASD 移动（四向）</span>
+    <span>点「吸尘」开始吸</span>
+    <span>在魔方上滑动 → 转面，松手自动吸附</span>
+    <span>拖动空白 转视角</span>
+  </div>
+
+  <!-- 开场 / 结算 -->
+  <div id="wall" class="show">
+    <div class="wall-card">
+      <div class="wall-kicker">RUBIK-LIKE SCREEN CUBE · WEB DEMO</div>
+      <h1>CUBE&nbsp;CLEANER</h1>
+      <h2>方块清洁工</h2>
+      <p class="blurb">
+        24 块屏幕长在一个 2×2 的魔方上。小机器人 BO-7 沿着屏幕墙面行走，
+        跨过屏幕边缘就会拐弯到魔方的另一面 —— 和真机一样。
+        但每条边不一定有门：<em>出口要和隔壁的入口对上才走得过去</em>，没对上就得转一层。
+        被封死的屏幕上面有个「吸尘」按钮，点一下就开始吸，吸干净一块少一块。
+      </p>
+      <ul class="rules">
+        <li><b>移动</b> 左下摇杆（或 WASD），<em>只走四向，方向跟着你看到的画面</em></li>
+        <li><b>吸尘</b> 点封死屏上的「吸尘」（也可按住 空格 吸相邻的那块）</li>
+        <li><b>扭面</b> <em>直接在魔方上滑动</em>，跟着手指转，松手吸附到整格；也可按 Q / E</li>
+        <li><b>门</b> 每条边不一定有门 —— <em>出口要和下一块的入口对齐才走得过去</em></li>
+        <li><b>视角</b> 拖动空白处 / 右键拖动</li>
+      </ul>
+      <button id="btn-start">开始清洁</button>
+    </div>
+  </div>
+</div>
+
+<script src="js/gl.js"></script>
+<script src="js/cube.js"></script>
+<script src="js/art.js"></script>
+<script src="js/game.js"></script>
+</body>
+</html>

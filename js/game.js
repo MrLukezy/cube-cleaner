@@ -1,0 +1,1089 @@
+/* game.js — 玩法：24 屏魔方上的清洁小机器人 */
+(function () {
+  'use strict';
+
+  const canvas = document.getElementById('gl');
+  const R = new GLX.Renderer(canvas);
+  const cube = new Cube();
+  const GRID = Art.GRID;
+  const CELL = 1 / GRID;
+  const PR = 0.042;            // 机器人碰撞半径（屏幕坐标）
+  const SPEED = 0.62;          // 屏/秒
+  const SEAL_TIME = 2.4;       // 吸开一块封死屏所需秒数
+
+  Art.init(cube.screens.length);
+  R.setAtlas(Art.atlas, Art.atlas.width, Art.atlas.height);
+
+  /* ---------------- 世界数据 ---------------- */
+  const zones = {};
+  {
+    const byFace = { '1,0,0': 2, '-1,0,0': 4, '0,1,0': 0, '0,-1,0': 5, '0,0,1': 1, '0,0,-1': 3 };
+    for (const s of cube.screens) {
+      const g = cube.screenGeometry(s);
+      const k = g.d.map(n => Math.round(n)).join(',');
+      s.zone = byFace[k] != null ? byFace[k] : 0;
+    }
+  }
+
+  function seeded(seed) {
+    let s = seed * 7919 + 104729;
+    return () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
+  }
+
+  const EDGES = ['-u', '+u', '-v', '+v'];
+
+  function buildGrid(screen) {
+    const g = new Uint8Array(GRID * GRID);
+    const set = (x, y, v) => { if (x >= 0 && y >= 0 && x < GRID && y < GRID) g[y * GRID + x] = v; };
+    for (let i = 0; i < GRID; i++) { set(i, 0, 1); set(i, GRID - 1, 1); set(0, i, 1); set(GRID - 1, i, 1); }
+    // 只有"开着"的那条边才在 2 格中点开门洞；其余边是实墙
+    const open = screen.sealed ? {} : (screen.doors || {});
+    if (open['-v']) { set(4, 0, 0); set(5, 0, 0); }
+    if (open['+v']) { set(4, GRID - 1, 0); set(5, GRID - 1, 0); }
+    if (open['-u']) { set(0, 4, 0); set(0, 5, 0); }
+    if (open['+u']) { set(GRID - 1, 4, 0); set(GRID - 1, 5, 0); }
+
+    const r = seeded(screen.id + 3);
+    const blocks = 2 + Math.floor(r() * 3);
+    for (let i = 0; i < blocks; i++) {
+      const horizontal = r() > 0.5;
+      const len = 2 + Math.floor(r() * 2);
+      const x0 = 2 + Math.floor(r() * 5), y0 = 2 + Math.floor(r() * 5);
+      for (let k = 0; k < len; k++) {
+        const x = horizontal ? x0 + k : x0;
+        const y = horizontal ? y0 : y0 + k;
+        // 中间十字与门洞通道留空
+        if (y === 4 || y === 5 || x === 4 || x === 5) continue;
+        set(x, y, 1);
+      }
+    }
+    return g;
+  }
+
+  const SEALED_IDS = [3, 8, 13, 17, 20, 22];
+
+  const START_ID = cube.screens.find(s => {
+    const d = cube.screenGeometry(s).d;
+    return d[2] > 0.5 && cube.screenGeometry(s).C[0] < 0;
+  }).id;
+
+  /* 门位：每条边开 / 不开。先长一棵生成树保证初始布局走得通，再随机加一批岔路 */
+  function buildDoors(startId) {
+    const doors = cube.screens.map(() => ({ '-u': false, '+u': false, '-v': false, '+v': false }));
+    const tree = (from, skipSealed) => {
+      const seen = new Set([from]); const q = [from];
+      while (q.length) {
+        const cur = q.shift();
+        for (const d of EDGES) {
+          const a = cube.adj[cur] && cube.adj[cur][d];
+          if (!a || seen.has(a.nb)) continue;
+          if (skipSealed && cube.screens[a.nb].sealed) continue;
+          seen.add(a.nb);
+          doors[cur][d] = true;
+          doors[a.nb][a.type] = true;
+          q.push(a.nb);
+        }
+      }
+      return seen;
+    };
+    // 1) 只连没被封死的屏：保证一开始就有一张能走通的网
+    let seen = tree(startId, true);
+    // 2) 万一有非封死屏没连上（被封死的屏把它隔开了），补一条穿过去的路径
+    for (const s of cube.screens) {
+      if (seen.has(s.id) || s.sealed) continue;
+      const prev = { [startId]: null };
+      const q = [startId];
+      while (q.length) {
+        const cur = q.shift();
+        if (cur === s.id) break;
+        for (const d of EDGES) {
+          const a = cube.adj[cur] && cube.adj[cur][d];
+          if (!a || a.nb in prev) continue;
+          prev[a.nb] = [cur, d, a.type];
+          q.push(a.nb);
+        }
+      }
+      let cur = s.id;
+      while (prev[cur]) {
+        const [p, d, t] = prev[cur];
+        doors[p][d] = true; doors[cur][t] = true;
+        seen.add(cur); seen.add(p);
+        cur = p;
+      }
+    }
+    // 3) 封死的屏：解封后当路口用，四条边都给门
+    for (const s of cube.screens) {
+      if (!s.sealed) continue;
+      for (const d of EDGES) doors[s.id][d] = true;
+    }
+    // 4) 随机补一批互通的门（成对开，单边开没有意义）
+    const r = seeded(startId * 13 + 7);
+    const pairs = [];
+    for (const s of cube.screens) {
+      for (const d of EDGES) {
+        const a = cube.adj[s.id] && cube.adj[s.id][d];
+        if (!a || s.id >= a.nb) continue;
+        pairs.push([s.id, d, a.nb, a.type]);
+      }
+    }
+    for (const [s1, d1, s2, d2] of pairs) {
+      if (doors[s1][d1] && doors[s2][d2]) continue;
+      if (r() < 0.26) { doors[s1][d1] = true; doors[s2][d2] = true; }
+    }
+    // 5) 单边门：我这边开着、对面那堵墙却没有门 —— 走不过去，只能扭一层换个对接
+    const r2 = seeded(startId * 31 + 5);
+    const edges = [];                                    // 每条边只取一次，只开"一侧"
+    for (const s of cube.screens) {
+      if (s.sealed) continue;
+      for (const d of EDGES) {
+        const a = cube.adj[s.id] && cube.adj[s.id][d];
+        if (!a || doors[s.id][d] || doors[a.nb][a.type]) continue;
+        if (cube.screens[a.nb].sealed) continue;
+        const mine = [s.id, d], theirs = [a.nb, a.type];
+        if (s.id > a.nb && s.id !== startId) continue;   // 去重；出生点优先作为开门的一侧
+        edges.push(s.id > a.nb ? { open: theirs, shut: mine } : { open: mine, shut: theirs });
+      }
+    }
+    for (let i = edges.length - 1; i > 0; i--) {          // 洗牌，抽固定扇数，结果可复现
+      const j = Math.floor(r2() * (i + 1));
+      const t = edges[i]; edges[i] = edges[j]; edges[j] = t;
+    }
+    const taken = edges.slice(0, Math.min(10, edges.length));
+    for (const e of taken) doors[e.open[0]][e.open[1]] = true;
+    // 出生点必定留一扇"对不上"的门，开局就能看懂这条规则
+    if (!taken.some(e => e.open[0] === startId)) {
+      const e = edges.find(e => e.open[0] === startId || e.shut[0] === startId);
+      if (e) doors[e.open[0]][e.open[1]] = true;
+    }
+    return doors;
+  }
+
+  for (const s of cube.screens) s.sealed = SEALED_IDS.indexOf(s.id) >= 0;
+  const doors = buildDoors(START_ID);
+
+  for (const s of cube.screens) {
+    s.doors = doors[s.id];
+    s.grid = buildGrid(s);
+    s.progress = 0;
+    s.stains = [];
+    s.coins = [];
+    const r = seeded(s.id * 3 + 1);
+    if (!s.sealed) {
+      const n = 1 + Math.floor(r() * 2);
+      for (let i = 0; i < n; i++) {
+        s.stains.push({ u: 0.25 + r() * 0.5, v: 0.25 + r() * 0.5, cleaned: false, work: 0 });
+      }
+    }
+  }
+
+  const player = {
+    screen: START_ID,
+    u: 0.5, v: 0.5, dir: 2, moving: false, vac: false,
+    hp: 4, invuln: 0
+  };
+
+  let ents = [];
+  {
+    const r = seeded(99);
+    let placed = 0, tries = 0;
+    while (placed < 9 && tries < 400) {
+      tries++;
+      const s = cube.screens[Math.floor(r() * cube.screens.length)];
+      if (s.sealed || s.id === player.screen) continue;
+      const x = 2 + Math.floor(r() * 6), y = 2 + Math.floor(r() * 6);
+      if (s.grid[y * GRID + x]) continue;
+      ents.push({ type: 'slime', screen: s.id, u: (x + 0.5) / GRID, v: (y + 0.5) / GRID, seed: r() * 9, hp: 1, hurt: 0, dx: r() - 0.5, dy: r() - 0.5 });
+      placed++;
+    }
+    let coins = 0;
+    tries = 0;
+    while (coins < 14 && tries < 500) {
+      tries++;
+      const s = cube.screens[Math.floor(r() * cube.screens.length)];
+      if (s.sealed) continue;
+      const x = 2 + Math.floor(r() * 6), y = 2 + Math.floor(r() * 6);
+      if (s.grid[y * GRID + x]) continue;
+      s.coins.push({ u: (x + 0.5) / GRID, v: (y + 0.5) / GRID, got: false, val: 25 });
+      coins++;
+    }
+  }
+
+  Art.bakeAll(cube.screens);
+
+  const state = {
+    running: false,
+    started: false,
+    score: 0,
+    time: 0,
+    sealedLeft: SEALED_IDS.length,
+    vacId: null,
+    hint: null,
+    total: 0,
+    t: 0,
+    shake: 0
+  };
+  state.total = SEALED_IDS.length;
+
+  /* ---------------- 音效（极简合成） ---------------- */
+  let actx = null;
+  function beep(freq, dur, type, vol) {
+    if (!actx) return;
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.type = type || 'square';
+    o.frequency.value = freq;
+    g.gain.value = 0;
+    o.connect(g); g.connect(actx.destination);
+    const t0 = actx.currentTime;
+    g.gain.setValueAtTime(0, t0);
+    g.gain.linearRampToValueAtTime(vol == null ? 0.05 : vol, t0 + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.start(t0); o.stop(t0 + dur + 0.02);
+  }
+
+  /* ---------------- 相机 ---------------- */
+  const cam = { theta: 0.62, phi: 0.52, dist: 5.35, gtheta: 0.62, gphi: 0.52, auto: 0.02 };
+  const FOV = 42 * Math.PI / 180;
+
+  function viewAspect() { return Math.max(0.3, canvas.clientWidth / Math.max(1, canvas.clientHeight)); }
+  function fitDist() {
+    const aspect = viewAspect();
+    // 立方体投影半宽约 1.95，竖屏时按宽度取景
+    const need = 1.86 / (Math.tan(FOV / 2) * Math.min(aspect, 1.45));
+    return Math.max(5.0, Math.min(15, need));
+  }
+  function camTarget() { return [0, viewAspect() < 1 ? -0.42 : -0.08, 0]; }
+  function cameraEye() {
+    const d = fitDist();
+    const cp = Math.cos(cam.phi);
+    return [d * cp * Math.sin(cam.theta), d * Math.sin(cam.phi), d * cp * Math.cos(cam.theta)];
+  }
+  function rayFrom(px, py) {
+    const eye = cameraEye();
+    const tg = camTarget();
+    const f = norm([tg[0] - eye[0], tg[1] - eye[1], tg[2] - eye[2]]);
+    const right = norm(cross(f, [0, 1, 0]));
+    const up = cross(right, f);
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    const fov = FOV;
+    const tx = (px / w * 2 - 1) * Math.tan(fov / 2) * (w / h);
+    const ty = (1 - py / h * 2) * Math.tan(fov / 2);
+    const dir = norm([
+      f[0] + right[0] * tx + up[0] * ty,
+      f[1] + right[1] * tx + up[1] * ty,
+      f[2] + right[2] * tx + up[2] * ty
+    ]);
+    return { o: eye, d: dir };
+  }
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const norm = a => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+
+  function pick(px, py) {
+    const ray = rayFrom(px, py);
+    let best = null;
+    for (const s of cube.screens) {
+      const g = cube.screenGeometry(s);
+      const denom = dot(ray.d, g.d);
+      if (denom > -0.0001) continue;
+      // 与"屏幕所在的平面"(面平面)求交，而不是角块中心的平面 —— 否则拿到的 uv 是投影阴影，会偏
+      const plane = [g.C[0] + g.d[0] * 0.5, g.C[1] + g.d[1] * 0.5, g.C[2] + g.d[2] * 0.5];
+      const t = dot(sub(plane, ray.o), g.d) / denom;
+      if (t <= 0.1) continue;
+      const p = [ray.o[0] + ray.d[0] * t, ray.o[1] + ray.d[1] * t, ray.o[2] + ray.d[2] * t];
+      const rel = sub(p, g.C);
+      const u = dot(rel, g.u) + 0.5, v = dot(rel, g.v) + 0.5;
+      if (u < 0 || u > 1 || v < 0 || v > 1) continue;
+      if (!best || t < best.t) best = { t, screen: s, u, v, p, g };
+    }
+    return best;
+  }
+
+  /* ---------------- 输入 ---------------- */
+  const keys = {};
+  const touch = { vac: 0 };
+  const stickVec = { x: 0, y: 0 };     // 视角空间：x 右、y 上
+
+  window.addEventListener('keydown', e => {
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
+    keys[e.code] = true;
+    if (e.code === 'KeyQ') twistFromPlayer(-1);
+    if (e.code === 'KeyE') twistFromPlayer(1);
+  }, { passive: false });
+  window.addEventListener('keyup', e => { keys[e.code] = false; });
+
+  document.querySelectorAll('[data-twist]').forEach(b => {
+    b.addEventListener('click', () => twistFromPlayer(parseInt(b.dataset.twist, 10)));
+  });
+
+  function twistFromPlayer(dir) {
+    if (!state.running || cube.busy) return;
+    const f = cube.faceOf(player.screen);
+    if (cube.twist(f.axis, f.layer, dir, 280)) {
+      beep(180, .12, 'sawtooth', .04);
+      setTimeout(() => beep(320, .1, 'sine', .03), 90);
+    }
+  }
+
+  /* 虚拟摇杆：拖拽出方向，松手归零 */
+  const stickEl = document.getElementById('stick');
+  const knobEl = stickEl.querySelector('.stick-knob');
+  const STICK_R = 46;
+  let stickId = null, stickCx = 0, stickCy = 0;
+
+  function stickUpdate(e) {
+    const dx = e.clientX - stickCx, dy = e.clientY - stickCy;
+    const len = Math.hypot(dx, dy) || 1;
+    const k = Math.min(1, STICK_R / len);
+    knobEl.style.transform = `translate(calc(-50% + ${dx * k}px), calc(-50% + ${dy * k}px))`;
+    let nx = dx / STICK_R, ny = -dy / STICK_R;
+    const m = Math.hypot(nx, ny);
+    if (m > 1) { nx /= m; ny /= m; }
+    stickVec.x = nx; stickVec.y = ny;
+    stickEl.classList.toggle('active', m > 0.22);
+  }
+  function stickReset() {
+    stickId = null;
+    stickVec.x = 0; stickVec.y = 0;
+    knobEl.style.transform = 'translate(-50%,-50%)';
+    stickEl.classList.remove('active');
+  }
+  stickEl.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    try { stickEl.setPointerCapture(e.pointerId); } catch (_) {}
+    stickId = e.pointerId;
+    const r = stickEl.getBoundingClientRect();
+    stickCx = r.left + r.width / 2;
+    stickCy = r.top + r.height / 2;
+    stickUpdate(e);
+  });
+  stickEl.addEventListener('pointermove', e => { if (e.pointerId === stickId) stickUpdate(e); });
+  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(ev =>
+    stickEl.addEventListener(ev, e => { if (e.pointerId === stickId) stickReset(); }));
+
+  /* 摇杆 / 键盘 → 视角平面上的方向向量 */
+  function inputVec() {
+    let x = stickVec.x, y = stickVec.y;
+    if (keys.KeyA || keys.ArrowLeft) x -= 1;
+    if (keys.KeyD || keys.ArrowRight) x += 1;
+    if (keys.KeyW || keys.ArrowUp) y += 1;
+    if (keys.KeyS || keys.ArrowDown) y -= 1;
+    const m = Math.hypot(x, y);
+    if (m > 1) { x /= m; y /= m; }
+    return { x, y, mag: Math.min(1, m) };
+  }
+
+  /* 相机基向量：右、上 */
+  function camBasis() {
+    const eye = cameraEye(), tg = camTarget();
+    const f = norm(sub(tg, eye));
+    const r = norm(cross(f, [0, 1, 0]));
+    return { f, r, u: cross(r, f) };
+  }
+
+  /* 把视角方向量化到当前屏幕的 4 个方向里（按玩家看到的朝向） */
+  let lastAxisKey = null;
+  function chooseMove(vx, vy) {
+    const g = cube.screenGeometry(cube.screens[player.screen]);
+    const b = camBasis();
+    const cands = [
+      { key: 'u+', du: 1, dv: 0, dir: 1, w: g.u },
+      { key: 'u-', du: -1, dv: 0, dir: 3, w: [-g.u[0], -g.u[1], -g.u[2]] },
+      { key: 'v+', du: 0, dv: 1, dir: 2, w: g.v },
+      { key: 'v-', du: 0, dv: -1, dir: 0, w: [-g.v[0], -g.v[1], -g.v[2]] }
+    ];
+    let best = null, last = null;
+    for (const c of cands) {
+      c.score = dot(c.w, b.r) * vx + dot(c.w, b.u) * vy;   // 该方向在屏幕上的朝向 · 输入
+      if (!best || c.score > best.score) best = c;
+      if (c.key === lastAxisKey) last = c;
+    }
+    if (last && best.score - last.score < 0.22) best = last;   // 卡在对角线时不抖
+    lastAxisKey = best.key;
+    return best;
+  }
+
+  /* 拖动：在魔方上滑动 = 带着那一面转（松手自动吸附 90°）；空白处拖动 = 转视角 */
+  let drag = null;
+  let orbitHoldUntil = 0;
+
+  /* 3D 点 → 画布像素 */
+  function projectPx(p) {
+    const eye = cameraEye(), tg = camTarget();
+    const f = norm(sub(tg, eye));
+    const r = norm(cross(f, [0, 1, 0]));
+    const u = cross(r, f);
+    const rel = sub(p, eye);
+    const z = Math.max(0.05, dot(rel, f));
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    const t = Math.tan(FOV / 2);
+    return [
+      (dot(rel, r) / (z * t * (w / h)) * 0.5 + 0.5) * w,
+      (0.5 - dot(rel, u) / (z * t) * 0.5) * h
+    ];
+  }
+
+  function startOrbit(e) {
+    drag = { mode: 'orbit', x: e.clientX, y: e.clientY, theta: cam.gtheta, phi: cam.gphi };
+    orbitHoldUntil = performance.now() + 3500;
+  }
+
+  /* 屏幕所在平面的交点：射出去的像素 → 面平面上的世界坐标 */
+  function planePoint(px, py, d, C) {
+    const ray = rayFrom(px, py);
+    const denom = dot(ray.d, d);
+    if (Math.abs(denom) < 1e-6) return null;
+    const t = dot(sub(C, ray.o), d) / denom;
+    if (t <= 0) return null;
+    return [ray.o[0] + ray.d[0] * t, ray.o[1] + ray.d[1] * t, ray.o[2] + ray.d[2] * t];
+  }
+
+  // 旋转手感三选一：A 圆盘跟手（默认）/ B 直滑（拖多远转多少）/ C 整块转（当视角用）
+  let rotMode = (function () { try { return localStorage.getItem('cc-rot') || 'A'; } catch (e) { return 'A'; } })();
+
+  function beginTwistDrag(e, hit, px, py) {
+    const f = cube.faceOf(hit.screen.id);
+    if (!cube.dragBegin(f.axis, f.layer)) return false;
+    const g = cube.screenGeometry(hit.screen);
+    const d = g.d;
+    const pc = projectPx([d[0], d[1], d[2]]);
+    const dirPx = (ax, ay, az) => {
+      const q = projectPx([d[0] + ax * 0.3, d[1] + ay * 0.3, d[2] + az * 0.3]);
+      let vx = q[0] - pc[0], vy = q[1] - pc[1];
+      const l = Math.hypot(vx, vy) || 1;
+      return [vx / l, vy / l];
+    };
+    const u2 = dirPx(g.u[0], g.u[1], g.u[2]);
+    const v2 = dirPx(g.v[0], g.v[1], g.v[2]);
+    const corner = projectPx(g.corners[2]);
+    const facePx = Math.hypot(corner[0] - pc[0], corner[1] - pc[1]);
+    drag = {
+      mode: 'twist', hit, face: f, d,
+      C: [d[0], d[1], d[2]],   // 面平面（过面中心、法线 d）
+      G: hit.p,                 // 抓住的那个点
+      prev: null,               // 上一帧指针在面平面上的方向（圆盘增量）
+      t0: performance.now(),
+      x0: px, y0: py,           // 按下点（线性兜底用）
+      ux: u2[0], uy: u2[1], vx: v2[0], vy: v2[1],
+      R: Math.max(facePx * 0.32, 26),
+      lin: null,                // 径向拖动的线性兜底
+      angle: 0, moved: 0, lx: px, ly: py
+    };
+    return true;
+  }
+
+  const rotBtn = document.getElementById('rot-mode');
+  const ROT_LABEL = { A: '旋转：跟手', B: '旋转：直滑', C: '旋转：视角' };
+  function syncRotBtn() { if (rotBtn) rotBtn.textContent = ROT_LABEL[rotMode] || ROT_LABEL.A; }
+  if (rotBtn) {
+    syncRotBtn();
+    rotBtn.addEventListener('click', () => {
+      rotMode = rotMode === 'A' ? 'B' : rotMode === 'B' ? 'C' : 'A';
+      try { localStorage.setItem('cc-rot', rotMode); } catch (e) {}
+      syncRotBtn();
+      beep(320, .06, 'sine', .03);
+    });
+  }
+
+  canvas.addEventListener('pointerleave', () => { hoverLayer = null; hoverKey = ''; });
+
+  canvas.addEventListener('pointerdown', e => {
+    try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+    const rect = canvas.getBoundingClientRect();
+    const px = e.clientX - rect.left, py = e.clientY - rect.top;
+    const hit = pick(px, py);
+    if (e.button === 2 || !hit || rotMode === 'C') { startOrbit(e); return; }
+    // 封死屏上的「吸尘」是按钮：点一下开吸，拖则不扭面
+    if (cube.screens[hit.screen.id].sealed) {
+      drag = { mode: 'vacTap', id: hit.screen.id, sx: px, sy: py, ox: px, oy: py, hit, moved: 0 };
+      return;
+    }
+    if (!beginTwistDrag(e, hit, px, py)) startOrbit(e);
+  });
+
+
+  function twistMove(px, py) {
+      const dx = px - (drag.lx ?? px), dy = py - (drag.ly ?? py);
+      if (rotMode === 'B') {
+        // 直滑：按下那一刻认准方向，之后手指沿它走多远、面就转多少；反着拖会转回来
+        if (!drag.armed) {
+          const rx = px - drag.x0, ry = py - drag.y0;
+          const rl = Math.hypot(rx, ry);
+          drag.moved += Math.hypot(dx, dy);
+          drag.lx = px; drag.ly = py;
+          if (rl < 5) return;
+          drag.armed = { ax: rx / rl, ay: ry / rl };
+          return;
+        }
+        drag.moved += Math.hypot(dx, dy);
+        drag.lx = px; drag.ly = py;
+        const along = dx * drag.armed.ax + dy * drag.armed.ay;
+        drag.angle = Math.max(-96, Math.min(96, drag.angle + along / drag.R * (180 / Math.PI)));
+        cube.dragTo(drag.angle);
+        return;
+      }
+      drag.moved += Math.hypot(dx, dy);
+      drag.lx = px; drag.ly = py;
+
+      // ① 主模型：手指像转盘子一样绕轴心划 —— 划多少度，面就转多少度（1.6 倍手感）
+      const P = planePoint(px, py, drag.d, drag.C);
+      if (P) {
+        const d = drag.d;
+        const pv = [P[0] - d[0], P[1] - d[1], P[2] - d[2]];
+        if (Math.hypot(pv[0], pv[1], pv[2]) < 0.10) {
+          drag.prev = null;                       // 贴着转轴：这一小段跳过，等绕出来再接上
+        } else {
+          if (drag.prev) {
+            const a = Math.atan2(dot(cross(drag.prev, pv), d), dot(drag.prev, pv)) * 180 / Math.PI;
+            drag.angle = Math.max(-96, Math.min(96, drag.angle + a * 2.0));
+            cube.dragTo(drag.angle);
+          }
+          drag.prev = pv;
+        }
+      }
+
+      // ② 兜底：如果手指其实是在"径向"推（绕心角度几乎不变），切到线性模式，保证有响应
+      if (!drag.lin && drag.moved > 18 && performance.now() - drag.t0 > 140 && Math.abs(drag.angle) < 10) {
+        const rx = px - drag.x0, ry = py - drag.y0;
+        const rl = Math.hypot(rx, ry) || 1;
+        const sg = Math.sign(rx * drag.ux + ry * drag.uy + rx * drag.vx + ry * drag.vy) || 1;
+        drag.lin = { ax: rx / rl, ay: ry / rl, sg };
+      }
+      if (drag.lin) {
+        const along = (dx * drag.lin.ax + dy * drag.lin.ay) * drag.lin.sg;
+        drag.angle = Math.max(-96, Math.min(96, drag.angle + along / drag.R * (180 / Math.PI)));
+        cube.dragTo(drag.angle);
+      }
+  }
+
+  canvas.addEventListener('pointermove', e => {
+    const rect0 = canvas.getBoundingClientRect();
+    if (!drag) { updateHover(e.clientX - rect0.left, e.clientY - rect0.top); return; }
+    const rect = rect0;
+    const px = e.clientX - rect.left, py = e.clientY - rect.top;
+    if (drag.mode === 'vacTap') {
+      drag.moved += Math.abs(px - drag.sx) + Math.abs(py - drag.sy);
+      drag.sx = px; drag.sy = py;
+      // 拖起来就不是"点按钮"了 —— 转成扭面，别让封死屏上的拖动变成没反应
+      if (drag.moved > 12 && drag.hit) {
+        const hit = drag.hit, ox = drag.ox, oy = drag.oy;
+        if (beginTwistDrag(null, hit, ox, oy)) {
+          drag.lx = ox; drag.ly = oy;
+          twistMove(px, py);        // 把已经拖出来的这段位移补上
+        }
+      }
+      return;
+    }
+
+    if (drag.mode === 'orbit') {
+      cam.gtheta = drag.theta - (e.clientX - drag.x) * 0.008;
+      cam.gphi = Math.max(-1.0, Math.min(1.15, drag.phi + (e.clientY - drag.y) * 0.006));
+      orbitHoldUntil = performance.now() + 3500;
+      return;
+    }
+
+    if (drag.mode === 'twist') { twistMove(px, py); return; }
+  });
+
+  function endDrag() {
+    if (drag && drag.mode === 'vacTap') {
+      if (drag.moved < 14) startVacuum(drag.id);
+      drag = null;
+      return;
+    }
+    if (drag && drag.mode === 'twist') {
+      const res = cube.dragEnd();
+      if (res) {
+        beep(180, .12, 'sawtooth', .04);
+        setTimeout(() => beep(340, .1, 'sine', .03), 100);
+      } else if (drag.moved > 6) {
+        beep(140, .06, 'sine', .02);
+      }
+    }
+    drag = null;
+  }
+  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(ev => canvas.addEventListener(ev, endDrag));
+
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+  /* ---------------- 玩法 ---------------- */
+  function cellSolid(screenId, u, v) {
+    if (u < 0 || u > 1 || v < 0 || v > 1) return false;
+    const s = cube.screens[screenId];
+    const x = Math.min(GRID - 1, Math.max(0, Math.floor(u / CELL)));
+    const y = Math.min(GRID - 1, Math.max(0, Math.floor(v / CELL)));
+    return !!s.grid[y * GRID + x];
+  }
+
+  function boxHits(screenId, u, v) {
+    const u0 = u - PR, u1 = u + PR, v0 = v - PR, v1 = v + PR;
+    const xs = [u0, (u0 + u1) / 2, u1], ys = [v0, (v0 + v1) / 2, v1];
+    for (const x of xs) for (const y of ys) if (cellSolid(screenId, x, y)) return true;
+    return false;
+  }
+
+  function insideWall(screenId, u, v) { return cellSolid(screenId, u, v); }
+
+  function resolveStuck() {
+    if (!insideWall(player.screen, player.u, player.v)) return;
+    for (let r = 0.06; r < 0.6; r += 0.06) {
+      for (let a = 0; a < 16; a++) {
+        const u = player.u + Math.cos(a / 16 * Math.PI * 2) * r;
+        const v = player.v + Math.sin(a / 16 * Math.PI * 2) * r;
+        if (u > PR && u < 1 - PR && v > PR && v < 1 - PR && !boxHits(player.screen, u, v)) {
+          player.u = u; player.v = v; return;
+        }
+      }
+    }
+  }
+
+  function movePlayer(dt) {
+    const v = inputVec();
+    player.moving = v.mag > 0.28;
+    if (!player.moving) return;
+    // 输入方向落在"玩家看到的画面"上，再量化到屏幕的 4 个方向 —— 一次只走一个轴
+    const m = chooseMove(v.x, v.y);
+    player.dir = m.dir;                 // 屏幕坐标：0=上 1=右 2=下 3=左
+    const step = SPEED * dt;
+    if (m.du) stepAxis('u', m.du * step);
+    if (m.dv) stepAxis('v', m.dv * step);
+  }
+
+  /* 门是否对齐：自己这条边有门 + 对面那块屏在对应那条边也有门 */
+  function doorAligned(screenId, dir) {
+    const s = cube.screens[screenId];
+    const a = cube.adj[screenId] && cube.adj[screenId][dir];
+    if (!a || !s.doors || !s.doors[dir]) return false;
+    const nb = cube.screens[a.nb];
+    return !!(nb.doors && nb.doors[a.type]);
+  }
+
+  let bumpAt = 0;
+  function bump(kind) {
+    const now = performance.now();
+    if (now - bumpAt < 380) return;
+    bumpAt = now;
+    beep(kind === 'sealed' ? 120 : 92, .12, 'square', .028);
+    state.hint = {
+      text: kind === 'sealed' ? '这块屏封死了 · 站在旁边按住吸尘' : '这条边没门 · 转一层把出口对上',
+      until: now + 2400
+    };
+  }
+
+  function stepAxis(axis, delta) {
+    if (!delta) return;
+    const s = cube.screens[player.screen];
+    let u = player.u, v = player.v;
+    if (axis === 'u') u += delta; else v += delta;
+
+    // 越界 → 相邻屏幕
+    if (u < 0 || u > 1) {
+      const dir = u < 0 ? '-u' : '+u';
+      const over = u < 0 ? -u : u - 1;
+      if (!doorAligned(player.screen, dir)) { bump('door'); return; }
+      const c = cube.cross(player.screen, dir, Math.min(1, Math.max(0, u)), Math.min(1, Math.max(0, v)), over);
+      if (c) {
+        const target = cube.screens[c.id];
+        if (target.sealed) { bump('sealed'); return; }
+        if (!boxHits(c.id, c.u, c.v) && !boxHits(c.id, c.u, c.v)) {
+          player.screen = c.id;
+          player.u = c.u; player.v = c.v;
+          beep(520, .04, 'sine', .012);
+          return;
+        }
+      }
+      return;
+    }
+    if (v < 0 || v > 1) {
+      const dir = v < 0 ? '-v' : '+v';
+      const over = v < 0 ? -v : v - 1;
+      if (!doorAligned(player.screen, dir)) { bump('door'); return; }
+      const c = cube.cross(player.screen, dir, Math.min(1, Math.max(0, u)), Math.min(1, Math.max(0, v)), over);
+      if (c) {
+        const target = cube.screens[c.id];
+        if (target.sealed) { bump('sealed'); return; }
+        if (!boxHits(c.id, c.u, c.v)) {
+          player.screen = c.id;
+          player.u = c.u; player.v = c.v;
+          beep(520, .04, 'sine', .012);
+          return;
+        }
+      }
+      return;
+    }
+    if (boxHits(player.screen, u, v)) return;
+    player.u = u; player.v = v;
+  }
+
+  /* 吸尘 */
+  // 门口位置（这块屏的四条边中点）
+  const DOOR_POS = { '-v': [0.5, 0], '+v': [0.5, 1], '-u': [0, 0.5], '+u': [1, 0.5] };
+
+  // 小人得站在这块封死屏相邻的那块屏上，而且人要走到那条边的门口，才够得着
+  function vacReach(targetId) {
+    if (!state.running) return false;
+    const me = cube.screens[player.screen];
+    for (const dir of ['-u', '+u', '-v', '+v']) {
+      const a = cube.adj[me.id][dir];
+      if (!a || a.nb !== targetId) continue;
+      const p = DOOR_POS[dir];
+      if (Math.hypot(player.u - p[0], player.v - p[1]) < 0.34) return true;
+    }
+    return false;
+  }
+
+  function unseal(s) {
+    s.sealed = false;
+    s.progress = 0;
+    s.grid = buildGrid(s);          // 解封后这屏的门才算数
+    Art.bakeAll([s]);
+    state.sealedLeft--;
+    state.score += 500;
+    state.shake = 0.6;
+    beep(240, .18, 'square', .05);
+    setTimeout(() => beep(360, .16, 'square', .05), 110);
+    setTimeout(() => beep(520, .22, 'square', .05), 220);
+    if (state.sealedLeft <= 0) win();
+  }
+
+  // 直接点封死屏上的「吸尘」→ 开始吸这块
+  function startVacuum(id) {
+    const s = cube.screens[id];
+    if (!s || !s.sealed || !state.running) return;
+    if (!vacReach(id)) {
+      state.hint = { text: '走到这块屏旁边的门口才吸得到', until: performance.now() + 2200 };
+      beep(110, .09, 'sine', .03);
+      return;
+    }
+    state.vacId = id;
+    beep(160, .08, 'square', .04);
+  }
+
+  function updateClickVacuum(dt) {
+    if (state.vacId == null) return;
+    const s = cube.screens[state.vacId];
+    if (!s || !s.sealed) { state.vacId = null; return; }
+    s.progress = Math.min(1, s.progress + dt / SEAL_TIME);
+    if (Math.random() < dt * 10) beep(120 + Math.random() * 70, .05, 'sawtooth', .016);
+    if (s.progress >= 1) { state.vacId = null; unseal(s); }
+  }
+
+  function doVacuum(dt) {
+    const holding = !!(keys.Space || touch.vac);
+    player.vac = holding || state.vacId != null;   // 点屏吸尘时机器人的吸嘴也在转
+    if (!holding) return;                          // 下面都是"按住吸"的行为
+
+    // 1) 吸相邻的封死屏
+    let target = null;
+    for (const dir of ['-u', '+u', '-v', '+v']) {
+      const a = cube.adj[player.screen][dir];
+      if (!a) continue;
+      const nb = cube.screens[a.nb];
+      if (nb.sealed && vacReach(nb.id)) {
+        if (!target || nb.progress < target.progress) target = nb;
+      }
+    }
+    if (target) {
+      target.progress += dt / SEAL_TIME;
+      if (target.progress >= 1) unseal(target);
+      else if (Math.random() < dt * 8) beep(120 + Math.random() * 60, .05, 'sawtooth', .015);
+    }
+
+    // 2) 吸脚下的污渍
+    const s = cube.screens[player.screen];
+    for (const st of s.stains) {
+      if (st.cleaned) continue;
+      if (Math.hypot(st.u - player.u, st.v - player.v) < 0.16) {
+        st.work += dt;
+        if (st.work > 0.55) {
+          st.cleaned = true; state.score += 40;
+          beep(700, .08, 'sine', .03);
+        }
+      }
+    }
+
+    // 3) 吸史莱姆
+    for (const e of ents) {
+      if (e.screen !== player.screen) continue;
+      if (Math.hypot(e.u - player.u, e.v - player.v) < 0.18) {
+        e.hurt += dt;
+        if (e.hurt > 1.1) { e.dead = true; state.score += 120; beep(300, .12, 'triangle', .04); }
+      }
+    }
+    ents = ents.filter(e => !e.dead);
+  }
+
+  /* 史莱姆 */
+  function updateEnts(dt) {
+    for (const e of ents) {
+      const s = cube.screens[e.screen];
+      let tx = e.dx, ty = e.dy;
+      if (e.screen === player.screen) {
+        const dx = player.u - e.u, dy = player.v - e.v;
+        const d = Math.hypot(dx, dy);
+        if (d < 0.55 && d > 0.001) { tx = dx / d; ty = dy / d; }
+        if (d < 0.075 && player.invuln <= 0) {
+          player.hp--; player.invuln = 1.2; state.shake = 0.8;
+          beep(120, .25, 'sawtooth', .06);
+          if (player.hp <= 0) gameOver();
+        }
+      }
+      const sp = 0.16 * dt;
+      let nu = e.u + tx * sp, nv = e.v + ty * sp;
+      if (insideWall(e.screen, nu, e.v) || nu < 0.06 || nu > 0.94) { e.dx = -e.dx; nu = e.u; }
+      if (insideWall(e.screen, nu, nv) || nv < 0.06 || nv > 0.94) { e.dy = -e.dy; nv = e.v; }
+      e.u = nu; e.v = nv;
+      if (Math.random() < dt * 0.4) { e.dx = Math.random() - 0.5; e.dy = Math.random() - 0.5; }
+    }
+  }
+
+  function pickups() {
+    const s = cube.screens[player.screen];
+    for (const c of s.coins) {
+      if (c.got) continue;
+      if (Math.hypot(c.u - player.u, c.v - player.v) < 0.09) {
+        c.got = true; state.score += c.val; beep(880, .07, 'square', .03);
+      }
+    }
+  }
+
+  /* ---------------- 结束 ---------------- */
+  function win() {
+    state.running = false;
+    const bonus = Math.max(0, 3000 - Math.floor(state.time) * 12);
+    state.score += bonus;
+    showWall('win', bonus);
+  }
+  function gameOver() {
+    state.running = false;
+    showWall('over', 0);
+  }
+
+  function showWall(kind, bonus) {
+    const wall = document.getElementById('wall');
+    const card = wall.querySelector('.wall-card');
+    wall.className = 'show' + (kind === 'win' ? ' win' : '');
+    card.innerHTML =
+      '<div class="wall-kicker">' + (kind === 'win' ? 'CUBE RESTORED' : 'CORE DAMAGED') + '</div>' +
+      '<h1>' + (kind === 'win' ? 'CLEAR!' : 'GAME OVER') + '</h1>' +
+      '<h2 style="font-size:13px">' + (kind === 'win' ? '所有封死的屏幕都干净了' : '小机器人需要维修') + '</h2>' +
+      '<div class="stat-grid">' +
+        '<div class="stat"><b>' + state.score + '</b><span>SCORE</span></div>' +
+        '<div class="stat"><b>' + cube.twistCount + '</b><span>TWIST</span></div>' +
+        '<div class="stat"><b>' + fmtTime(state.time) + '</b><span>TIME</span></div>' +
+      '</div>' +
+      (kind === 'win' ? '<div class="blurb">时间奖励 +' + bonus + '</div>' : '<div class="blurb">被史莱姆撞了四次。</div>') +
+      '<button id="btn-again">再来一局</button>';
+    card.querySelector('#btn-again').onclick = () => location.reload();
+  }
+
+  function fmtTime(t) {
+    const m = Math.floor(t / 60), s = Math.floor(t % 60);
+    return m + ':' + (s < 10 ? '0' : '') + s;
+  }
+
+  /* 玩家所在面转到背面时，把相机慢慢挪回去（正对着他） */
+  function autoFollow(dt) {
+    if (!state.running || drag) return;
+    if (performance.now() < orbitHoldUntil) return;
+    const g = cube.screenGeometry(cube.screens[player.screen]);
+    const eye = cameraEye();
+    const toEye = norm(eye);
+    if (dot(g.d, toEye) > 0.22) return;                 // 还看得见，不动
+    const targetTheta = Math.atan2(g.d[0], g.d[2]);
+    // 保持一个顺眼的 3/4 视角，不要掉到贴地平视
+    const raw = Math.asin(Math.max(-1, Math.min(1, g.d[1])));
+    const targetPhi = Math.max(0.28, Math.min(0.95, raw));
+    let dTheta = targetTheta - cam.gtheta;
+    dTheta = Math.atan2(Math.sin(dTheta), Math.cos(dTheta));
+    const k = Math.min(1, dt * 2.4);
+    cam.gtheta += dTheta * k;
+    cam.gphi += (targetPhi - cam.gphi) * k;
+  }
+
+  /* ---------------- 渲染 ---------------- */
+  const LIGHT = [-0.35, 0.85, 0.55];
+  let hoverScreen = null;
+
+  const q = x => Math.round(x * 80);
+  function sigOf(s, twisting, hover) {
+    let sig = (s.sealed ? 'S' + Math.round(s.progress * 24) + (vacReach(s.id) ? 'R' : 'r') : 'o') + (twisting ? 'T' : hover ? 'H' : '.');
+    if (player.screen === s.id) {
+      sig += 'p' + q(player.u) + ',' + q(player.v) + ',' + player.dir + ',' + (player.moving ? 1 : 0) + ',' + (player.vac ? 1 : 0) + ',' + Math.floor(state.t / 70) % 8;
+      for (const d of ['-u', '+u', '-v', '+v']) sig += doorAligned(s.id, d) ? 'D' : (s.doors[d] ? 'd' : '.');
+    }
+    for (const e of ents) {
+      if (e.screen === s.id) sig += 'e' + q(e.u) + ',' + q(e.v) + Math.round(e.hurt * 12);
+    }
+    for (const st of s.stains) sig += st.cleaned ? 'c' : Math.round(st.work * 12);
+    let anim = false;
+    for (const c of s.coins) { sig += c.got ? 'g' : 'o'; if (!c.got) anim = true; }
+    if (ents.some(e => e.screen === s.id)) anim = true;
+    if (s.sealed) anim = true;
+    if (anim) sig += '~' + Math.floor(state.t / 110) % 12;
+    return sig;
+  }
+
+  let hoverLayer = null, hoverAt = 0, hoverKey = '';
+  function updateHover(px, py) {
+    const now = performance.now();
+    if (now - hoverAt < 55) return;
+    hoverAt = now;
+    const h = pick(px, py);
+    let l = null;
+    if (h && !cube.busy) { const f = cube.faceOf(h.screen.id); l = f.axis + ':' + f.layer; }
+    if (l !== hoverKey) { hoverKey = l || ''; hoverLayer = l ? { axis: +l.split(':')[0], layer: +l.split(':')[1] } : null; }
+  }
+
+  function layerName(axis, layer) {
+    const n = [0, 0, 0];
+    n[axis] = layer;
+    const b = camBasis();
+    const dr = n[0] * b.r[0] + n[1] * b.r[1] + n[2] * b.r[2];
+    const du = n[0] * b.u[0] + n[1] * b.u[1] + n[2] * b.u[2];
+    const df = -(n[0] * b.f[0] + n[1] * b.f[1] + n[2] * b.f[2]);
+    const a = [Math.abs(dr), Math.abs(du), Math.abs(df)];
+    if (a[2] >= a[0] && a[2] >= a[1]) return df > 0 ? '正对镜头的那一面' : '背对镜头的那一面';
+    if (a[0] >= a[1]) return dr > 0 ? '右边那一面' : '左边那一面';
+    return du > 0 ? '上面那一面' : '下面那一面';
+  }
+
+  function renderScreens() {
+    const me = cube.screens[player.screen];
+    const doorState = {};
+    for (const d of ['-u', '+u', '-v', '+v']) {
+      doorState[d] = !me.doors[d] ? 0 : (doorAligned(player.screen, d) ? 2 : 1);
+    }
+    const twSet = cube.preview ? cube.preview.set : (cube.anim ? cube.anim.set : null);
+    const st = { t: state.t, ents, player, sig: '', doors: null, reach: false, twisting: false };
+    for (const s of cube.screens) {
+      st.doors = s.id === player.screen ? doorState : null;
+      st.reach = s.sealed ? vacReach(s.id) : false;
+      st.twisting = !!(twSet && twSet.has(s.module.id));
+      st.hover = !!(hoverLayer && s.module.p[hoverLayer.axis] === hoverLayer.layer && !cube.busy);
+      st.sig = sigOf(s, st.twisting, st.hover);
+      if (Art.draw(s, st)) Art.upload(R, s.id);
+    }
+  }
+
+  function render() {
+    R.resize();
+    const eye = cameraEye();
+    const proj = GLX.M4.perspective(FOV, canvas.clientWidth / canvas.clientHeight, 0.1, 80);
+    const view = GLX.M4.lookAt(eye, camTarget(), [0, 1, 0]);
+    R.begin(proj, view);
+
+    // 机身（角块是实体塑料块，扭面时露出来的侧面不能是纯黑，否则像"黑屏/破洞"）
+    for (const m of cube.modules) {
+      const t = cube.moduleTransform(m);
+      R.box(t.R, [t.p[0] * 0.5, t.p[1] * 0.5, t.p[2] * 0.5], 1, [0.23, 0.27, 0.33], 0.10);
+    }
+
+    // 屏幕
+    for (const s of cube.screens) {
+      const g = cube.screenGeometry(s);
+      const lift = 0.006, k = 0.955;
+      const cor = g.corners.map(c => {
+        // 只对切向分量做内缩，法向保持在机身外
+        const tx = (c[0] - g.C[0]) - g.d[0] * 0.5;
+        const ty = (c[1] - g.C[1]) - g.d[1] * 0.5;
+        const tz = (c[2] - g.C[2]) - g.d[2] * 0.5;
+        return [
+          g.C[0] + g.d[0] * (0.5 + lift) + tx * k,
+          g.C[1] + g.d[1] * (0.5 + lift) + ty * k,
+          g.C[2] + g.d[2] * (0.5 + lift) + tz * k
+        ];
+      });
+      R.quad(cor, Art.uv(s.id), g.d, 1);
+    }
+  }
+
+  /* ---------------- 主循环 ---------------- */
+  function update(dt) {
+    state.t += dt * 1000;
+
+    if (state.running) {
+      state.time += dt;
+      player.invuln = Math.max(0, player.invuln - dt);
+      if (!cube.busy) movePlayer(dt);
+      doVacuum(dt);
+      updateClickVacuum(dt);
+      updateEnts(dt);
+      pickups();
+      if (cube.busy) resolveStuck();
+    }
+    if (cube.update(dt * 1000) === 'done') resolveStuck();
+  }
+
+  let last = performance.now();
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    update(dt);
+
+    // 相机缓动 + 玩家跑到背面时自动把那一面转回来
+    autoFollow(dt);
+    cam.theta += (cam.gtheta - cam.theta) * Math.min(1, dt * 9);
+    cam.phi += (cam.gphi - cam.phi) * Math.min(1, dt * 9);
+    state.shake = Math.max(0, state.shake - dt * 2.4);
+
+    render();
+    renderScreens();
+    updateHUD();
+    requestAnimationFrame(frame);
+  }
+
+  /* ---------------- HUD ---------------- */
+  const el = {
+    score: document.getElementById('hud-score'),
+    twist: document.getElementById('hud-twist'),
+    clean: document.getElementById('hud-clean'),
+    heart: document.getElementById('hud-heart'),
+    time: document.getElementById('hud-time'),
+    obj: document.getElementById('objective')
+  };
+  let lastHud = '';
+  function updateHUD() {
+    const hintNow = state.hint && performance.now() < state.hint.until ? state.hint.text : '';
+    const key = state.score + '|' + cube.twistCount + '|' + state.sealedLeft + '|' + player.hp + '|' + Math.floor(state.time) + '|' + state.vacId + '|' + (cube.preview ? cube.preview.axis + ':' + cube.preview.layer : '-') + '|' + hintNow;
+    if (key === lastHud) return;
+    lastHud = key;
+    el.score.textContent = state.score;
+    el.twist.textContent = cube.twistCount;
+    el.clean.textContent = (state.total - state.sealedLeft) + '/' + state.total;
+    el.heart.textContent = '♥'.repeat(Math.max(0, player.hp)) + '·'.repeat(Math.max(0, 4 - player.hp));
+    el.time.textContent = fmtTime(state.time);
+    const hint = state.hint && performance.now() < state.hint.until ? state.hint : null;
+    if (hint) el.obj.lastElementChild.textContent = hint.text;
+    else if (state.sealedLeft <= 0) el.obj.lastElementChild.textContent = '核心已恢复 —— 全部干净了';
+    else if (cube.preview) el.obj.lastElementChild.textContent = '正在转：' + layerName(cube.preview.axis, cube.preview.layer) + '（松手吸附）';
+    else if (state.vacId != null) el.obj.lastElementChild.textContent = '吸尘中…… 一会儿这块就干净了';
+    else if (state.sealedLeft <= 2) el.obj.lastElementChild.textContent = '还剩 ' + state.sealedLeft + ' 块 —— 点屏上的「吸尘」吸掉它';
+    else el.obj.lastElementChild.textContent = '点封死屏上的「吸尘」把它吸开';
+  }
+
+  // 调试钩子（截图/自检用）
+  window.__cc = { cube, player, state, get ents() { return ents; }, cellSolid, pick, cam, R, Art, keys, update, twistFromPlayer, render, renderScreens, updateHUD, projectPx, chooseMove, inputVec, stepAxis, doorAligned, vacReach, startVacuum, get drag() { return drag; } };
+
+  /* ---------------- 启动 ---------------- */
+  renderScreens();
+  requestAnimationFrame(frame);
+
+  function startGame() {
+    const wall = document.getElementById('wall');
+    if (!wall.classList.contains('show') || state.started) return;
+    
+    wall.classList.remove('show');
+    wall.classList.add('hide');
+    state.running = true;
+    state.started = true;
+    try {
+      actx = new (window.AudioContext || window.webkitAudioContext)();
+    } catch (e) { actx = null; }
+    beep(420, .12, 'square', .04);
+  }
+  document.getElementById('btn-start').addEventListener('click', startGame);
+  document.getElementById('wall').addEventListener('pointerdown', e => {
+    if (e.target.tagName !== 'BUTTON') startGame();
+  });
+})();
