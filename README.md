@@ -57,7 +57,7 @@ python3 shots.py http://127.0.0.1:8933/   # 重新生成 shots/ 里的展示图
 
 ## 关卡结构与展开图
 
-- **20 关完整关卡 / 装备 / 机制设计**：<https://design.lukezystudio.cn/doc/cube-cleaner-cube-cleaner-20-levels.html>
+- **20 关完整关卡 / 装备 / 机制设计（三档维度 1×1×1 / 2×2×2 / 3×3×3）**：<https://design.lukezystudio.cn/doc/cube-cleaner-cube-cleaner-20-levels.html>
 - 当前这一关的展开图 + 逐块解析 + 生成规则：<https://design.lukezystudio.cn/doc/cube-cleaner-cube-cleaner-level.html>
 
 ![关卡展开图](shots/99-level-unfold.png)
