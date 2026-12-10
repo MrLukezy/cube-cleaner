@@ -557,7 +557,7 @@
     const g = cube.screenGeometry(hit.screen);
     drag = {
       mode: 'twist', slice: true,
-      hit, d: g.d, u: g.u, v: g.v,
+      hit, d: g.d, u: g.u, v: g.v, modId: hit.screen.id,
       P: hit.p,                       // 抓点（世界坐标）
       x0: px, y0: py, lx: px, ly: py,
       axis: null, layer: 0, angle: 0, moved: 0
@@ -571,7 +571,11 @@
     const horiz = Math.abs(dx) >= Math.abs(dy);
     const axisVec = horiz ? drag.v : drag.u;          // 旋转轴（世界轴）
     const ai = Math.abs(axisVec[0]) > 0.5 ? 0 : (Math.abs(axisVec[1]) > 0.5 ? 1 : 2);
-    const layer = Math.sign(drag.P[ai]) || 1;         // 抓点在哪半边，就转那一层
+    // 层要按"抓到的这块屏属于哪一层"来定，而不是按抓点的正负 ——
+    // 3×3×3 中间那条带属于中层（layer 0），按抓点符号会错成外层。
+    const layer = (drag.modId != null)
+      ? cube.screens[drag.modId].module.p[ai]
+      : (Math.sign(drag.P[ai]) || 1);
     if (!cube.dragBegin(ai, layer)) return false;
     const n = [0, 0, 0]; n[ai] = layer;               // 这一层的朝外法线
     const dotn = drag.P[0] * n[0] + drag.P[1] * n[1] + drag.P[2] * n[2];
@@ -1123,7 +1127,7 @@
 
   const q = x => Math.round(x * 80);
   function sigOf(s, twisting, hover, spot) {
-    let sig = (s.sealed ? 'S' + Math.round(s.progress * 24) + (vacReach(s.id) ? 'R' : 'r') : 'o') + (twisting ? 'T' : hover ? 'H' : '.') + (spot ? 'P' : '');
+    let sig = (s.mark || '-') + (s.sealed ? 'S' + Math.round(s.progress * 24) + (vacReach(s.id) ? 'R' : 'r') : 'o') + (twisting ? 'T' : hover ? 'H' : '.') + (spot ? 'P' : '');
     if (player.screen === s.id) {
       sig += 'p' + q(player.u) + ',' + q(player.v) + ',' + player.dir + ',' + (player.moving ? 1 : 0) + ',' + (player.vac ? 1 : 0) + ',' + Math.floor(state.t / 70) % 8;
       for (const d of ['-u', '+u', '-v', '+v']) sig += doorAligned(s.id, d) ? 'D' : (s.doors[d] ? 'd' : '.');
@@ -1303,7 +1307,7 @@
   }
 
   // 调试钩子（截图/自检用）
-  window.__cc = { cube, player, state, get ents() { return ents; }, cellSolid, pick, validateLevel, cam, R, Art, keys, update, twistFromPlayer, render, renderScreens, updateHUD, projectPx, chooseMove, inputVec, stepAxis, doorAligned, vacReach, startVacuum, unseal, get drag() { return drag; } };
+  window.__cc = { cube, player, state, get ents() { return ents; }, cellSolid, pick, validateLevel, cam, R, Art, keys, update, twistFromPlayer, render, renderScreens, updateHUD, projectPx, chooseMove, inputVec, stepAxis, doorAligned, vacReach, startVacuum, unseal, beginSliceDrag, decideSlice, get drag() { return drag; } };
 
   /* ---------------- 启动 ---------------- */
   renderScreens();

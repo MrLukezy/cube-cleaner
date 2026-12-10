@@ -119,7 +119,7 @@
       if (a && a.set.has(mod.id)) { ang = a.current; src = a; }
       else if (pv && pv.set.has(mod.id)) { ang = pv.angle; src = pv; }
       if (ang === null || Math.abs(ang) < 1e-6) return { R: mod.R, p: mod.p };
-      const M = rotAxisF(src.axis, ang * src.layer);   // ang：从外面看，逆时针为正（连续角度）
+      const M = rotAxisF(src.axis, ang * (Math.sign(src.layer) || 1));   // 中层 layer=0 时符号取 +
       return { R: mulM3(M, mod.R), p: mulV3(M, mod.p) };
     }
 
@@ -203,7 +203,7 @@
     twist(axis, layer, dir, duration = 280) {
       if (this.busy) return false;
       const set = this._layerModules(axis, layer);
-      if (set.size !== this.N * this.N || this.N < 2) return false;
+      if (set.size === 0 || this.N < 2) return false;   // 3×3×3 的中层只有 8 块（正中心那块没屏）
       this.anim = { axis, layer, set, from: 0, to: dir * 90, t: 0, duration, commit: true, current: 0 };
       return true;
     }
@@ -212,7 +212,7 @@
     dragBegin(axis, layer) {
       if (this.busy) return false;
       const set = this._layerModules(axis, layer);
-      if (set.size !== this.N * this.N || this.N < 2) return false;
+      if (set.size === 0 || this.N < 2) return false;
       this.preview = { axis, layer, set, angle: 0 };
       return true;
     }
@@ -245,7 +245,7 @@
       a.current = a.from + (a.to - a.from) * e;
       if (k < 1) return 'anim';
       if (a.commit) {
-        const M = rotAxis(a.axis, a.to * a.layer);
+        const M = rotAxis(a.axis, a.to * (Math.sign(a.layer) || 1));
         for (const m of this.modules) {
           if (!a.set.has(m.id)) continue;
           m.R = mulM3(M, m.R).map(n => Math.round(n));
@@ -267,7 +267,7 @@
         const src = this.modules[m.id];
         m.p = src.p.slice(); m.R = src.R.slice();
       }
-      const M = rotAxis(axis, dir * 90 * layer);
+      const M = rotAxis(axis, dir * 90 * (Math.sign(layer) || 1));
       for (const m of c.modules) {
         if (m.p[axis] !== layer) continue;
         m.R = mulM3(M, m.R).map(n => Math.round(n));

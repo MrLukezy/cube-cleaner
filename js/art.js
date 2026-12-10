@@ -197,6 +197,16 @@
     ctx.clearRect(0, 0, TILE, TILE);
     ctx.drawImage(t.bg, 0, 0);
 
+    // 贴纸：屏幕左上角一块色标
+    if (screen.mark) {
+      ctx.save();
+      ctx.fillStyle = screen.mark;
+      ctx.beginPath();
+      ctx.moveTo(8, 8); ctx.lineTo(46, 8); ctx.lineTo(8, 46); ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
     ctx.save();
     ctx.beginPath(); ctx.rect(7, 7, TILE - 14, TILE - 14); ctx.clip();
 
