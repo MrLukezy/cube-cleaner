@@ -55,6 +55,14 @@ python3 shots.py http://127.0.0.1:8933/   # 重新生成 shots/ 里的展示图
 | ![手机](shots/85-mobile-mode-chip.png) | |
 | 手机竖屏 + 右下角旋转手感切换 | |
 
+## 关卡结构与展开图
+
+设计文档（展开图 + 逐块解析 + 生成规则）：**<https://design.lukezystudio.cn/doc/cube-cleaner-cube-cleaner-level.html>**
+
+![关卡展开图](shots/99-level-unfold.png)
+
+重新生成：`python3 tools/dump_level.py && python3 tools/level_map.py`（详见 `tools/README.md`）。
+
 ## 玩法
 
 - 小机器人 **BO-7** 站在某一块屏幕上，用左下**摇杆**（或 `WASD`）移动，走到屏幕边缘就从门洞跨到相邻屏。
