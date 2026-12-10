@@ -68,6 +68,49 @@
   }).id;
 
   /* 门位：每条边开 / 不开。先长一棵生成树保证初始布局走得通，再随机加一批岔路 */
+  // 关卡合法性自检：联通性 / 每个封死屏都有吸尘入口 / 解封后全图连通
+  function validateLevel() {
+    const D4 = ['-u', '+u', '-v', '+v'];
+    const pass = (s, d) => doorAligned(s, d);
+    const walk = (allow) => {
+      const seen = new Set([player.screen]); const q = [player.screen];
+      while (q.length) {
+        const cur = q.shift();
+        for (const d of D4) {
+          const a = cube.adj[cur] && cube.adj[cur][d];
+          if (!a || seen.has(a.nb) || !allow(a.nb)) continue;
+          if (!pass(cur, d)) continue;
+          seen.add(a.nb); q.push(a.nb);
+        }
+      }
+      return seen;
+    };
+    const unsealed = walk(id => !cube.screens[id].sealed);
+    const missing = cube.screens.filter(s => !s.sealed && !unsealed.has(s.id)).map(s => s.id);
+    const gates = [];
+    for (const s of cube.screens) {
+      if (!s.sealed) continue;
+      let ok = false;
+      for (const d of D4) {
+        const a = cube.adj[s.id] && cube.adj[s.id][d];
+        if (!a || !unsealed.has(a.nb)) continue;
+        for (const e of D4) {
+          const b = cube.adj[a.nb] && cube.adj[a.nb][e];
+          if (b && b.nb === s.id && pass(a.nb, e)) { ok = true; break; }
+        }
+        if (ok) break;
+      }
+      gates.push([s.id, ok]);
+    }
+    return {
+      unsealed: unsealed.size,
+      unsealedTotal: cube.screens.filter(s => !s.sealed).length,
+      missing,
+      gates,
+      badGates: gates.filter(g => !g[1]).map(g => g[0])
+    };
+  }
+
   function buildDoors(startId) {
     const doors = cube.screens.map(() => ({ '-u': false, '+u': false, '-v': false, '+v': false }));
     const tree = (from, skipSealed) => {
@@ -111,10 +154,16 @@
         cur = p;
       }
     }
-    // 3) 封死的屏：解封后当路口用，四条边都给门
+    // 3) 封死的屏：解封后当路口用，四条边都给门；但**至少要有一个人能站着吸的门口**
     for (const s of cube.screens) {
       if (!s.sealed) continue;
       for (const d of EDGES) doors[s.id][d] = true;
+      // 对面那一侧也开一条（挑 id 最小的未封死邻居，保证它在连通网里）
+      const cands = EDGES.map(d => cube.adj[s.id][d]).filter(a => a && !cube.screens[a.nb].sealed);
+      if (cands.length) {
+        cands.sort((x, y) => x.nb - y.nb);
+        doors[cands[0].nb][cands[0].type] = true;
+      }
     }
     // 4) 随机补一批互通的门（成对开，单边开没有意义）
     const r = seeded(startId * 13 + 7);
@@ -796,6 +845,7 @@
     for (const dir of ['-u', '+u', '-v', '+v']) {
       const a = cube.adj[me.id][dir];
       if (!a || a.nb !== targetId) continue;
+      if (!doorAligned(me.id, dir)) continue;      // 隔墙吸不合理：必须真的对着一扇门
       const p = DOOR_POS[dir];
       if (Math.hypot(player.u - p[0], player.v - p[1]) < 0.34) return true;
     }
@@ -1146,7 +1196,7 @@
   }
 
   // 调试钩子（截图/自检用）
-  window.__cc = { cube, player, state, get ents() { return ents; }, cellSolid, pick, cam, R, Art, keys, update, twistFromPlayer, render, renderScreens, updateHUD, projectPx, chooseMove, inputVec, stepAxis, doorAligned, vacReach, startVacuum, get drag() { return drag; } };
+  window.__cc = { cube, player, state, get ents() { return ents; }, cellSolid, pick, validateLevel, cam, R, Art, keys, update, twistFromPlayer, render, renderScreens, updateHUD, projectPx, chooseMove, inputVec, stepAxis, doorAligned, vacReach, startVacuum, get drag() { return drag; } };
 
   /* ---------------- 启动 ---------------- */
   renderScreens();
