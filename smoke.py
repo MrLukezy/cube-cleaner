@@ -20,6 +20,8 @@ async def main():
         errs = []
         pg.on("pageerror", lambda e: errs.append(str(e)))
         await pg.goto(BASE, wait_until="load")
+        await pg.evaluate("()=>{ try{localStorage.setItem('cc-progress','20')}catch(e){} }")
+        await pg.goto(BASE, wait_until="load")
         await pg.evaluate("()=>document.getElementById('btn-start').click()")
         await pg.wait_for_timeout(300)
 
@@ -92,10 +94,14 @@ async def main():
 
         # 通关后重开一局，再测操作
         await pg.goto(BASE, wait_until="load")
+        await pg.evaluate("()=>{ try{localStorage.setItem('cc-progress','20')}catch(e){} }")
+        await pg.goto(BASE, wait_until="load")
         await pg.evaluate("()=>document.getElementById('btn-start').click()")
         await pg.wait_for_timeout(300)
 
         async def fresh():
+            await pg.goto(BASE, wait_until="load")
+            await pg.evaluate("()=>{ try{localStorage.setItem('cc-progress','20')}catch(e){} }")
             await pg.goto(BASE, wait_until="load")
             await pg.evaluate("()=>document.getElementById('btn-start').click()")
             await pg.wait_for_timeout(280)

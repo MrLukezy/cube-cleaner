@@ -7,7 +7,8 @@
 
   /* ---------------- 关卡 ---------------- */
   const QS = new URLSearchParams(location.search);
-  const LV_NO = Math.max(1, Math.min(LEVELS.length, parseInt(QS.get('lv') || '1', 10) || 1));
+  const PROG0 = (function () { try { return Math.max(1, +localStorage.getItem('cc-progress') || 1); } catch (e) { return 1; } })();
+  const LV_NO = Math.max(1, Math.min(PROG0, Math.min(LEVELS.length, parseInt(QS.get('lv') || String(PROG0), 10) || 1)));
   const LV = levelById(LV_NO);
   const N = LV.n;
 
@@ -292,12 +293,16 @@
     vacId: null,
     spot: 0,
     slowUntil: 0,
+    coinsLeft: 0,
+    coinsTotal: 0,
     hint: null,
     total: 0,
     t: 0,
     shake: 0
   };
   state.total = SEALED_IDS.length;
+  state.coinsLeft = cube.screens.reduce((a, s) => a + s.coins.length, 0);
+  state.coinsTotal = state.coinsLeft;
 
   /* ---------------- 关卡进度 ---------------- */
   const PROG_KEY = 'cc-progress';
@@ -997,7 +1002,8 @@
     for (const c of s.coins) {
       if (c.got) continue;
       if (Math.hypot(c.u - player.u, c.v - player.v) < 0.09) {
-        c.got = true; state.score += c.val; beep(880, .07, 'square', .03);
+        c.got = true; state.score += c.val; state.coinsLeft--; beep(880, .07, 'square', .03);
+        if (state.total === 0 && state.coinsLeft <= 0) win();
       }
     }
   }
@@ -1029,7 +1035,7 @@
     card.innerHTML =
       '<div class="wall-kicker">' + (kind === 'win' ? 'CUBE RESTORED' : 'CORE DAMAGED') + '</div>' +
       '<h1>' + (kind === 'win' ? 'CLEAR!' : 'GAME OVER') + '</h1>' +
-      '<h2 style="font-size:13px">' + (kind === 'win' ? '所有封死的屏幕都干净了' : '小机器人需要维修') + '</h2>' +
+      '<h2 style="font-size:13px">' + (kind === 'win' ? (state.total === 0 ? '金币全部捡齐' : '所有封死的屏幕都干净了') : '小机器人需要维修') + '</h2>' +
       '<div class="stat-grid">' +
         '<div class="stat"><b>' + state.score + '</b><span>SCORE</span></div>' +
         '<div class="stat"><b>' + cube.twistCount + '</b><span>TWIST</span></div>' +
@@ -1234,11 +1240,18 @@
     lastHud = key;
     el.score.textContent = state.score;
     el.twist.textContent = cube.twistCount;
-    el.clean.textContent = (state.total - state.sealedLeft) + '/' + state.total;
+    if (state.total === 0) {
+      el.clean.textContent = (state.coinsTotal - state.coinsLeft) + '/' + state.coinsTotal;
+      el.clean.nextElementSibling.textContent = 'COINS';
+    } else {
+      el.clean.textContent = (state.total - state.sealedLeft) + '/' + state.total;
+      el.clean.nextElementSibling.textContent = 'SEALED';
+    }
     el.heart.textContent = '♥'.repeat(Math.max(0, player.hp)) + '·'.repeat(Math.max(0, 4 - player.hp));
     el.time.textContent = fmtTime(state.time);
     const hint = state.hint && performance.now() < state.hint.until ? state.hint : null;
     if (hint) el.obj.lastElementChild.textContent = hint.text;
+    else if (state.total === 0) el.obj.lastElementChild.textContent = '捡齐 ' + state.coinsTotal + ' 枚金币就过关 —— 顺着屏幕跨过棱走';
     else if (state.sealedLeft <= 0) el.obj.lastElementChild.textContent = '核心已恢复 —— 全部干净了';
     else if (cube.preview) el.obj.lastElementChild.textContent = '正在转：' + layerName(cube.preview.axis, cube.preview.layer) +
       ' ' + (cube.preview.angle > 1 ? '⟳' : cube.preview.angle < -1 ? '⟲' : '') + '（松手吸附）';
@@ -1267,7 +1280,15 @@
     } catch (e) { actx = null; }
     beep(420, .12, 'square', .04);
   }
+  const TIER_TEXT = {
+    1: '一块立方体，6 个面就是 6 块屏幕。跨过一条棱，你就走到另一块屏了 —— 这一关只教这一件事。',
+    2: '8 个立方块拼成 2×2×2，24 块屏幕。转一层 = 4 块屏一起搬家，门也跟着搬。',
+    3: '26 个立方块拼成 3×3×3，54 块屏幕。外三层 + 中间一层都能转 —— 转中层时外层纹丝不动。'
+  };
+
   function paintTitle() {
+    const blurb = document.querySelector('.wall-card .blurb');
+    if (blurb && TIER_TEXT[N]) blurb.textContent = TIER_TEXT[N] + ' 每条边不一定有门，出口要和隔壁的入口对上才走得过去；封死屏要点屏上的「吸尘」吸干净。';
     const k = document.getElementById('lv-kicker');
     if (k) k.textContent = 'LV.' + LV.lv + ' · ' + LV.name + ' · ' + LV.sub +
       ' · 封死 ' + SEALED_IDS.length + ' 块' + (LV.budget ? ' · 扭面预算 ' + LV.budget : '');
