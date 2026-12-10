@@ -477,6 +477,14 @@
       if (t.sig === sig) return false;
       t.sig = sig;
       drawDynamic(screen, st);
+      if (st.dark) {                       // 断电关：视野外的屏全黑，只留轮廓
+        const c = t.ctx;
+        c.fillStyle = 'rgba(2,6,9,.93)';
+        c.fillRect(0, 0, TILE, TILE);
+        c.strokeStyle = 'rgba(90,120,140,.22)';
+        c.lineWidth = 2;
+        c.strokeRect(3, 3, TILE - 6, TILE - 6);
+      }
       const r = this.tileRect(screen.id);
       actx.drawImage(t.canvas, r.x, r.y);
       return true;

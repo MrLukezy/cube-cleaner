@@ -307,6 +307,7 @@
     slowUntil: 0,
     coinsLeft: 0,
     gearCross: 0,
+    timeLeft: LV.timed || 0,
     coinsTotal: 0,
     hint: null,
     total: 0,
@@ -1036,6 +1037,12 @@
     return 'B';
   }
 
+  function tickTimed(dt) {
+    if (!LV.timed || !state.running) return;
+    state.timeLeft -= dt;
+    if (state.timeLeft <= 0) { state.timeLeft = 0; gameOver('时间到了 —— 这一关限时 ' + fmtTime(LV.timed)); }
+  }
+
   function win() {
     state.running = false;
     const bonus = Math.max(0, 3000 - Math.floor(state.time) * 12);
@@ -1043,7 +1050,8 @@
     saveProgress(LV.lv + 1);
     showWall('win', bonus);
   }
-  function gameOver() {
+  function gameOver(reason) {
+    state.overReason = reason || '';
     state.running = false;
     showWall('over', 0);
   }
@@ -1065,7 +1073,7 @@
         ? '<div class="blurb">评级 <b style="color:#ffd98a;font-size:20px">' + rating() + '</b>' +
           ' · 扭面 ' + cube.twistCount + '/' + (LV.budget != null ? LV.budget : '—') +
           ' · 时间目标 ' + fmtTime(LV.target) + ' · 奖励 +' + bonus + '</div>'
-        : '<div class="blurb">被史莱姆撞了四次。</div>') +
+        : '<div class="blurb">' + (state.overReason || '被史莱姆撞了四次。') + '</div>') +
       (kind === 'win' && LV.lv < LEVELS.length
         ? '<button id="btn-next">下一关 →</button><button id="btn-again" class="ghost-b">重玩</button>'
         : '<button id="btn-again">' + (kind === 'win' ? '全部通关 · 再来一次' : '重试本关') + '</button>');
@@ -1156,7 +1164,18 @@
     return du > 0 ? '上面那一面' : '下面那一面';
   }
 
+  function litSet() {
+    if (!LV.dark) return null;
+    const lit = new Set([player.screen]);
+    for (const d of ['-u', '+u', '-v', '+v']) {
+      const a = cube.adj[player.screen] && cube.adj[player.screen][d];
+      if (a) lit.add(a.nb);
+    }
+    return lit;
+  }
+
   function renderScreens() {
+    const lit = litSet();
     const me = cube.screens[player.screen];
     const doorState = {};
     for (const d of ['-u', '+u', '-v', '+v']) {
@@ -1170,7 +1189,8 @@
       st.twisting = !!(twSet && twSet.has(s.module.id));
       st.spot = s.id === player.screen && state.spot > performance.now();
       st.hover = !!(rotMode !== 'slice' && hoverLayer && s.module.p[hoverLayer.axis] === hoverLayer.layer && !cube.busy);
-      st.sig = sigOf(s, st.twisting, st.hover, st.spot);
+      st.dark = lit ? !lit.has(s.id) : false;
+      st.sig = (st.dark ? 'K' : '') + sigOf(s, st.twisting, st.hover, st.spot);
       if (Art.draw(s, st)) Art.upload(R, s.id);
     }
   }
@@ -1214,6 +1234,8 @@
 
     if (state.running) {
       state.time += dt;
+      tickTimed(dt);
+      if (!state.running) return;
       player.invuln = Math.max(0, player.invuln - dt);
       if (!cube.busy) movePlayer(dt);
       doVacuum(dt);
@@ -1268,7 +1290,7 @@
       el.clean.nextElementSibling.textContent = 'SEALED';
     }
     el.heart.textContent = '♥'.repeat(Math.max(0, player.hp)) + '·'.repeat(Math.max(0, 4 - player.hp));
-    el.time.textContent = fmtTime(state.time);
+    el.time.textContent = LV.timed ? fmtTime(Math.max(0, Math.ceil(state.timeLeft))) : fmtTime(state.time);
     const hint = state.hint && performance.now() < state.hint.until ? state.hint : null;
     if (hint) el.obj.lastElementChild.textContent = hint.text;
     else if (state.total === 0) el.obj.lastElementChild.textContent = '捡齐 ' + state.coinsTotal + ' 枚金币就过关 —— 顺着屏幕跨过棱走';

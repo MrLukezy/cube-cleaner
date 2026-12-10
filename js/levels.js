@@ -32,8 +32,8 @@
     { lv: 14, n: 3, name: '中层',   sub: '3×3×3', sealed: 6, slimes: 6, coins: 10, stains: 5, budget: 12, target: 360, gears: ['marker', 'boots'] },
     { lv: 15, n: 3, name: '54屏',   sub: '3×3×3', sealed: 9, slimes: 7, coins: 12, stains: 5, budget: 13, target: 400, locked: 1, gears: ['marker', 'ghost'] },
     { lv: 16, n: 3, name: '拼图王', sub: '3×3×3', sealed: 6, slimes: 8, coins: 12, stains: 5, budget: 14, target: 420, gears: ['boots', 'slow'] },
-    { lv: 17, n: 3, name: '限时',   sub: '3×3×3', sealed: 5, slimes: 7, coins: 10, stains: 5, budget: 15, target: 430, gears: ['slow', 'repair'] },
-    { lv: 18, n: 3, name: '断电',   sub: '3×3×3', sealed: 4, slimes: 6, coins: 10, stains: 4, budget: 16, target: 450, gears: ['marker', 'repair'] },
+    { lv: 17, n: 3, name: '限时',   sub: '3×3×3', sealed: 5, slimes: 7, coins: 10, stains: 5, budget: 15, target: 430, timed: 120, gears: ['slow', 'repair'] },
+    { lv: 18, n: 3, name: '断电',   sub: '3×3×3', sealed: 4, slimes: 6, coins: 10, stains: 4, budget: 16, target: 450, dark: true, gears: ['marker', 'repair'] },
     { lv: 19, n: 3, name: '分岔',   sub: '3×3×3', sealed: 7, slimes: 8, coins: 14, stains: 6, budget: 17, target: 480, gears: ['boots', 'ghost'] },
     { lv: 20, n: 3, name: '总检',   sub: '3×3×3', sealed: 8, slimes: 9, coins: 14, stains: 6, budget: 18, target: 520, gears: ['marker', 'boots', 'repair'] }
   ];
