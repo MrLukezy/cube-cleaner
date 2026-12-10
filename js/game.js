@@ -217,6 +217,7 @@
     time: 0,
     sealedLeft: SEALED_IDS.length,
     vacId: null,
+    spot: 0,
     hint: null,
     total: 0,
     t: 0,
@@ -471,6 +472,9 @@
     };
     return true;
   }
+
+  const locateBtn = document.getElementById('btn-locate');
+  if (locateBtn) locateBtn.addEventListener('click', () => { if (state.running) locatePlayer(); });
 
   const rotBtn = document.getElementById('rot-mode');
   const ROT_LABEL = { A: '旋转：跟手', B: '旋转：直滑', C: '旋转：视角' };
@@ -883,6 +887,17 @@
   }
 
   /* 玩家所在面转到背面时，把相机慢慢挪回去（正对着他） */
+  // 定位：把玩家脚下那块屏转到正对镜头
+  function locatePlayer() {
+    const g = cube.screenGeometry(cube.screens[player.screen]);
+    const d = g.d;
+    cam.gtheta = Math.atan2(d[0], d[2]);
+    cam.gphi = Math.max(-1.42, Math.min(1.42, Math.asin(Math.max(-1, Math.min(1, d[1])))));
+    orbitHoldUntil = 0;
+    state.spot = performance.now() + 900;      // 短暂高亮玩家那块屏
+    beep(520, .07, 'sine', .03);
+  }
+
   function autoFollow(dt) {
     if (!state.running || drag) return;
     if (performance.now() < orbitHoldUntil) return;
@@ -906,8 +921,8 @@
   let hoverScreen = null;
 
   const q = x => Math.round(x * 80);
-  function sigOf(s, twisting, hover) {
-    let sig = (s.sealed ? 'S' + Math.round(s.progress * 24) + (vacReach(s.id) ? 'R' : 'r') : 'o') + (twisting ? 'T' : hover ? 'H' : '.');
+  function sigOf(s, twisting, hover, spot) {
+    let sig = (s.sealed ? 'S' + Math.round(s.progress * 24) + (vacReach(s.id) ? 'R' : 'r') : 'o') + (twisting ? 'T' : hover ? 'H' : '.') + (spot ? 'P' : '');
     if (player.screen === s.id) {
       sig += 'p' + q(player.u) + ',' + q(player.v) + ',' + player.dir + ',' + (player.moving ? 1 : 0) + ',' + (player.vac ? 1 : 0) + ',' + Math.floor(state.t / 70) % 8;
       for (const d of ['-u', '+u', '-v', '+v']) sig += doorAligned(s.id, d) ? 'D' : (s.doors[d] ? 'd' : '.');
@@ -960,8 +975,9 @@
       st.doors = s.id === player.screen ? doorState : null;
       st.reach = s.sealed ? vacReach(s.id) : false;
       st.twisting = !!(twSet && twSet.has(s.module.id));
+      st.spot = s.id === player.screen && state.spot > performance.now();
       st.hover = !!(hoverLayer && s.module.p[hoverLayer.axis] === hoverLayer.layer && !cube.busy);
-      st.sig = sigOf(s, st.twisting, st.hover);
+      st.sig = sigOf(s, st.twisting, st.hover, st.spot);
       if (Art.draw(s, st)) Art.upload(R, s.id);
     }
   }
@@ -974,9 +990,9 @@
     R.begin(proj, view);
 
     // 机身（角块是实体塑料块，扭面时露出来的侧面不能是纯黑，否则像"黑屏/破洞"）
-    for (const m of cube.modules) {
+    if (window.__noBodies !== true) for (const m of cube.modules) {
       const t = cube.moduleTransform(m);
-      R.box(t.R, [t.p[0] * 0.5, t.p[1] * 0.5, t.p[2] * 0.5], 1, [0.23, 0.27, 0.33], 0.10);
+      R.box(t.R, [t.p[0] * 0.5, t.p[1] * 0.5, t.p[2] * 0.5], 0.96, [0.34, 0.38, 0.45], 0.18);
     }
 
     // 屏幕
@@ -1056,7 +1072,8 @@
     const hint = state.hint && performance.now() < state.hint.until ? state.hint : null;
     if (hint) el.obj.lastElementChild.textContent = hint.text;
     else if (state.sealedLeft <= 0) el.obj.lastElementChild.textContent = '核心已恢复 —— 全部干净了';
-    else if (cube.preview) el.obj.lastElementChild.textContent = '正在转：' + layerName(cube.preview.axis, cube.preview.layer) + '（松手吸附）';
+    else if (cube.preview) el.obj.lastElementChild.textContent = '正在转：' + layerName(cube.preview.axis, cube.preview.layer) +
+      ' ' + (cube.preview.angle > 1 ? '⟳' : cube.preview.angle < -1 ? '⟲' : '') + '（松手吸附）';
     else if (state.vacId != null) el.obj.lastElementChild.textContent = '吸尘中…… 一会儿这块就干净了';
     else if (state.sealedLeft <= 2) el.obj.lastElementChild.textContent = '还剩 ' + state.sealedLeft + ' 块 —— 点屏上的「吸尘」吸掉它';
     else el.obj.lastElementChild.textContent = '点封死屏上的「吸尘」把它吸开';

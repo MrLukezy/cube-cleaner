@@ -271,6 +271,13 @@
     }
 
 
+    // 定位后短暂高亮玩家脚下这块屏
+    if (st.spot) {
+      ctx.strokeStyle = 'rgba(255,214,120,.9)';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(10, 10, TILE - 20, TILE - 20);
+    }
+
     // 悬停：先淡淡描一圈，告诉你"按下会转这一面"
     if (st.hover && !st.twisting) {
       ctx.strokeStyle = 'rgba(94,241,214,.5)';

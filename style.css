@@ -194,3 +194,11 @@ body{
   touch-action:manipulation;
 }
 #rot-mode:active{transform:translateY(1px)}
+
+#btn-locate{
+  margin-top:6px;padding:6px 12px;border-radius:999px;cursor:pointer;
+  background:rgba(10,20,28,.8);border:1px solid rgba(232,181,90,.35);
+  color:#ffd98a;font-family:ui-monospace,monospace;font-size:11px;letter-spacing:.08em;
+  touch-action:manipulation;
+}
+#btn-locate:active{transform:translateY(1px)}
