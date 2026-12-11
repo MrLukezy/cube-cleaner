@@ -266,3 +266,18 @@ body{
   background:radial-gradient(circle at 50% 40%, rgba(255,206,110,.55), rgba(44,28,6,.94) 72%);
   animation:vacReady 1.15s ease-out infinite;
 }
+
+/* 结算页：上面是次要的「重玩」，下面是主按钮「下一关」 */
+#btn-next{
+  width:100%;height:52px;margin-top:10px;border-radius:12px;
+  font:700 15px/1 inherit;letter-spacing:.24em;font-family:inherit;
+  color:#04181a;background:linear-gradient(180deg,#7df3dc,#33bfa8);
+  border:0;cursor:pointer;box-shadow:0 10px 30px rgba(60,200,180,.35);
+}
+#btn-next:active{transform:scale(.985)}
+#btn-again.ghost-b{
+  width:100%;height:44px;border-radius:12px;
+  font:600 13px/1 inherit;letter-spacing:.2em;
+  color:#a9bacf;background:transparent;
+  border:1px solid rgba(120,170,220,.3);box-shadow:none;
+}

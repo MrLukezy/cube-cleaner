@@ -1126,7 +1126,7 @@
           ' · 时间目标 ' + fmtTime(LV.target) + ' · 奖励 +' + bonus + '</div>'
         : '<div class="blurb">' + (state.overReason || '被史莱姆撞了四次。') + '</div>') +
       (kind === 'win' && LV.lv < LEVELS.length
-        ? '<button id="btn-next">下一关 →</button><button id="btn-again" class="ghost-b">重玩</button>'
+        ? '<button id="btn-again" class="ghost-b">重玩</button><button id="btn-next">下一关 →</button>'
         : '<button id="btn-again">' + (kind === 'win' ? '全部通关 · 再来一次' : '重试本关') + '</button>');
     const nx = card.querySelector('#btn-next');
     if (nx) nx.onclick = () => { location.search = '?lv=' + (LV.lv + 1); };
