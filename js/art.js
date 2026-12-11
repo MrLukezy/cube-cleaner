@@ -228,23 +228,46 @@
       }
     }
 
-    // 污渍
-    for (const s of screen.stains) {
+    // 污渍：不规则脏斑 —— 要一眼看出"这里得清"
+    for (let si = 0; si < screen.stains.length; si++) {
+      const s = screen.stains[si];
       const cx = s.u * TILE, cy = s.v * TILE;
-      if (s.cleaned) {
+      if (s.cleaned) {                       // 清干净了：只留一抹淡淡的亮痕
         ctx.fillStyle = 'rgba(120,255,230,.10)';
-        ctx.beginPath(); ctx.arc(cx, cy, 9, 0, 7); ctx.fill();
+        ctx.beginPath(); ctx.arc(cx, cy, 13, 0, 7); ctx.fill();
         continue;
       }
-      const g = ctx.createRadialGradient(cx, cy, 1, cx, cy, 16);
-      g.addColorStop(0, 'rgba(150,86,200,.95)');
-      g.addColorStop(.55, 'rgba(96,52,140,.6)');
-      g.addColorStop(1, 'rgba(60,30,90,0)');
-      ctx.fillStyle = g;
-      ctx.beginPath(); ctx.arc(cx, cy, 16, 0, 7); ctx.fill();
-      ctx.fillStyle = 'rgba(190,255,225,.6)';
-      ctx.beginPath(); ctx.arc(cx - 4, cy - 5, 2.4, 0, 7); ctx.fill();
-      ctx.beginPath(); ctx.arc(cx + 6, cy + 3, 1.8, 0, 7); ctx.fill();
+      // 固定形状（同一块屏每次重画都长一样），不要太规则
+      let sd = (screen.id * 977 + si * 613) % 10007;
+      const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+      const lobes = [];
+      for (let k = 0; k < 5; k++) {
+        const a = rnd() * 6.283, d = rnd() * 9;
+        lobes.push([cx + Math.cos(a) * d, cy + Math.sin(a) * d, 8 + rnd() * 7]);
+      }
+      // 外圈一层稍亮的脏边，压在屏幕底色上也看得见
+      for (const [x, y, r] of lobes) {
+        ctx.fillStyle = 'rgba(86,66,40,.55)';
+        ctx.beginPath(); ctx.arc(x, y, r + 2.5, 0, 7); ctx.fill();
+      }
+      for (const [x, y, r] of lobes) {
+        ctx.fillStyle = 'rgba(40,31,22,.94)';
+        ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+      }
+      // 碎屑
+      for (let k = 0; k < 7; k++) {
+        const a2 = rnd() * 6.283, d2 = 4 + rnd() * 15;
+        ctx.fillStyle = 'rgba(22,17,12,.9)';
+        ctx.beginPath(); ctx.arc(cx + Math.cos(a2) * d2, cy + Math.sin(a2) * d2, 1.2 + rnd() * 1.6, 0, 7); ctx.fill();
+      }
+      // 没清的时候外面套一圈跳动的虚线，明确"待清洁"
+      const pu = 0.45 + 0.35 * Math.sin(wave * 3.2 + si);
+      ctx.save();
+      ctx.setLineDash([5, 5]);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = 'rgba(255,196,92,' + pu.toFixed(3) + ')';
+      ctx.beginPath(); ctx.arc(cx, cy, 23, 0, 7); ctx.stroke();
+      ctx.restore();
       if (s.work > 0) {
         ctx.strokeStyle = 'rgba(94,241,214,.85)';
         ctx.lineWidth = 2;

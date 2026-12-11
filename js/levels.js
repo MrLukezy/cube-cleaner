@@ -12,10 +12,10 @@
 
   const L = [
     // ---- 第一章 · 一维 1×1×1（1 块 · 6 屏 · 12 边，没有层转）----
-    { lv: 1,  n: 1, name: '单块',   sub: '1×1×1', sealed: 0, slimes: 0, coins: 5,  stains: 1, budget: 0,  target: 70,  gears: [] },
-    { lv: 2,  n: 1, name: '吸尘',   sub: '1×1×1', sealed: 1, slimes: 0, coins: 4,  stains: 1, budget: 0,  target: 80,  gears: [] },
-    { lv: 3,  n: 1, name: '绕棱',   sub: '1×1×1', sealed: 1, slimes: 1, coins: 4,  stains: 1, budget: 0,  target: 95,  gears: [] },
-    { lv: 4,  n: 1, name: '霓虹',   sub: '1×1×1', sealed: 2, slimes: 2, coins: 6,  stains: 1, budget: 0,  target: 110, gears: ['long'] },
+    { lv: 1,  n: 1, name: '单块',   sub: '1×1×1', sealed: 0, slimes: 0, coins: 5,  stains: 2, budget: 0,  target: 70,  gears: [] },
+    { lv: 2,  n: 1, name: '吸尘',   sub: '1×1×1', sealed: 1, slimes: 0, coins: 4,  stains: 2, budget: 0,  target: 80,  gears: [] },
+    { lv: 3,  n: 1, name: '绕棱',   sub: '1×1×1', sealed: 1, slimes: 1, coins: 4,  stains: 2, budget: 0,  target: 95,  gears: [] },
+    { lv: 4,  n: 1, name: '霓虹',   sub: '1×1×1', sealed: 2, slimes: 2, coins: 6,  stains: 3, budget: 0,  target: 110, gears: ['long'] },
 
     // ---- 第二章 · 二维 2×2×2（8 块 · 24 屏 · 48 边 · 6 种层转）----
     { lv: 5,  n: 2, name: '立方',   sub: '2×2×2', sealed: 3, slimes: 3, coins: 6,  stains: 2, budget: 4,  target: 150, gears: [] },
@@ -28,8 +28,8 @@
     { lv: 12, n: 2, name: '巡逻',   sub: '2×2×2', sealed: 4, slimes: 8, coins: 9,  stains: 2, budget: 11, target: 320, gears: ['boots', 'slow'] },
 
     // ---- 第三章 · 三维 3×3×3（27 块 · 54 屏 · 108 边 · 9 种层转，含中层）----
-    { lv: 13, n: 3, name: '三阶',   sub: '3×3×3', sealed: 5, slimes: 6, coins: 10, stains: 1, budget: 10, target: 330, gears: ['long', 'repair'] },
-    { lv: 14, n: 3, name: '中层',   sub: '3×3×3', sealed: 6, slimes: 6, coins: 10, stains: 1, budget: 12, target: 360, gears: ['marker', 'boots'] },
+    { lv: 13, n: 3, name: '三阶',   sub: '3×3×3', sealed: 5, slimes: 6, coins: 10, stains: 2, budget: 10, target: 330, gears: ['long', 'repair'] },
+    { lv: 14, n: 3, name: '中层',   sub: '3×3×3', sealed: 6, slimes: 6, coins: 10, stains: 2, budget: 12, target: 360, gears: ['marker', 'boots'] },
     { lv: 15, n: 3, name: '54屏',   sub: '3×3×3', sealed: 9, slimes: 7, coins: 12, stains: 1, budget: 13, target: 400, locked: 1, gears: ['marker', 'ghost'] },
     { lv: 16, n: 3, name: '拼图王', sub: '3×3×3', sealed: 6, slimes: 8, coins: 12, stains: 1, budget: 14, target: 420, gears: ['boots', 'slow'] },
     { lv: 17, n: 3, name: '限时',   sub: '3×3×3', sealed: 5, slimes: 7, coins: 10, stains: 1, budget: 15, target: 430, timed: 120, gears: ['slow', 'repair'] },

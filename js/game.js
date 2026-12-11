@@ -262,9 +262,34 @@
     s.coins = [];
     const r = seeded(s.id * 3 + 1);
     if (!s.sealed) {
-      const n = Math.min(3, 1 + Math.floor(r() * (LV.stains || 2)));
-      for (let i = 0; i < n; i++) {
-        s.stains.push({ u: 0.25 + r() * 0.5, v: 0.25 + r() * 0.5, cleaned: false, work: 0 });
+      const n = Math.max(1, Math.min(4, LV.stains || 2));   // 每屏尘土数：关卡配置说了算，好估时长
+      // 尘土位置按 3×3 格放，避开出生点正中和四条门的中间通路，
+      // 这样每处都得绕过去清 —— 不然全堆在屏幕中央，玩家走两步就清完了
+      const spots = [];
+      for (const uu of [0.22, 0.5, 0.78]) for (const vv of [0.22, 0.5, 0.78]) {
+        if (Math.abs(uu - 0.5) < 0.01 && Math.abs(vv - 0.5) < 0.01) continue;   // 正中留给出生点
+        spots.push([uu, vv]);
+      }
+      for (let i = spots.length - 1; i > 0; i--) {                              // 打乱顺序
+        const j = Math.floor(r() * (i + 1)); const t = spots[i]; spots[i] = spots[j]; spots[j] = t;
+      }
+      const free = (u, v) => !cellSolid(s.id, u, v);
+      for (let i = 0; i < n && i < spots.length; i++) {
+        const jit = 0.05;
+        let u = Math.min(0.9, Math.max(0.1, spots[i][0] + (r() - 0.5) * jit));
+        let v = Math.min(0.9, Math.max(0.1, spots[i][1] + (r() - 0.5) * jit));
+        // 尘土不能落在墙里（否则永远清不掉、关卡不可通）
+        if (!free(u, v)) {
+          outer:
+          for (let rad = 1; rad <= 5; rad++) {
+            for (let du = -rad; du <= rad; du++) for (let dv = -rad; dv <= rad; dv++) {
+              const nu = Math.min(0.9, Math.max(0.1, u + du * CELL * 1.3));
+              const nv = Math.min(0.9, Math.max(0.1, v + dv * CELL * 1.3));
+              if (free(nu, nv)) { u = nu; v = nv; break outer; }
+            }
+          }
+        }
+        s.stains.push({ u, v, cleaned: false, work: 0 });
       }
     }
   }
