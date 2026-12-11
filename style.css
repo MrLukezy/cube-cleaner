@@ -224,3 +224,18 @@ body{
 }
 #gear-bar button:disabled{opacity:.3}
 #gear-bar button .n{font-size:10px;color:#8fb3c9;margin-left:3px}
+
+/* 吸尘大按钮：手机上的主要操作，按住就吸 */
+#pad button#btn-vac{
+  position:fixed;right:20px;bottom:196px;z-index:6;
+  width:92px;height:92px;min-width:92px;border-radius:50%;cursor:pointer;
+  padding:0;display:flex;align-items:center;justify-content:center;
+  background:radial-gradient(circle at 50% 40%, rgba(94,241,214,.5), rgba(10,32,30,.92) 72%);
+  border:2px solid rgba(94,241,214,.85);color:#eafffb;
+  font:700 17px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.04em;
+  box-shadow:0 6px 22px rgba(0,0,0,.45), 0 0 0 0 rgba(94,241,214,.35);
+  touch-action:none;user-select:none;-webkit-user-select:none;
+}
+#pad button#btn-vac.on{background:radial-gradient(circle at 50% 40%, rgba(255,217,138,.7), rgba(44,28,6,.96) 72%);border-color:#ffd98a;color:#fff6e0}
+#pad button#btn-vac:active{transform:scale(.95)}
+@media (max-width:480px){ #pad button#btn-vac{right:16px;bottom:178px;width:88px;height:88px;min-width:88px;font-size:15px} }

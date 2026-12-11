@@ -275,6 +275,16 @@
       }
     }
 
+    // 尘土：整块屏都是脏的。清洁度 = screen.work（0→1），越清越透
+    if (screen.sealed || screen.dust > 0) {
+      const onTile = !!(st.player && st.player.screen === screen.id);
+      drawGrime(ctx, screen, wave, st.reach || onTile, onTile, st.vacing);
+      if (screen.sealed) {
+        ctx.fillStyle = 'rgba(3,8,10,.34)';
+        ctx.fillRect(0, 0, TILE, TILE);
+      }
+    }
+
     // 金币
     for (const c of screen.coins) {
       if (c.got) continue;
@@ -294,13 +304,6 @@
     }
     if (st.player && st.player.screen === screen.id) {
       drawBot(ctx, st.player.u * TILE, st.player.v * TILE, st.player, wave);
-    }
-
-    // 封死：污垢盖住整屏，再压一层暗，让「吸尘」按钮跳出来
-    if (screen.sealed) {
-      drawGrime(ctx, screen, wave, st.reach);
-      ctx.fillStyle = 'rgba(3,8,10,.34)';
-      ctx.fillRect(0, 0, TILE, TILE);
     }
 
 
@@ -341,20 +344,26 @@
     }
   }
 
-  function drawGrime(ctx, screen, wave, reach) {
+  function drawGrime(ctx, screen, wave, reach, onTile, vacing) {
     const r = rng(screen.id + 7);
-    ctx.fillStyle = 'rgba(10,16,10,.9)';
+    // 尘土越厚越不透明；清的过程中整块地逐渐露出来
+    const left = screen.sealed ? 1 : Math.max(0, 1 - (screen.work || 0));
+    const base = screen.sealed ? 0.9 : 0.34 + 0.3 * left;
+    ctx.fillStyle = 'rgba(10,16,10,' + base.toFixed(3) + ')';
     ctx.fillRect(0, 0, TILE, TILE);
     // 危险斜条纹
     ctx.save();
-    ctx.globalAlpha = .12;
+    ctx.globalAlpha = screen.sealed ? .12 : .07;
     ctx.strokeStyle = '#ffd257';
     ctx.lineWidth = 7;
     for (let i = -TILE; i < TILE * 2; i += 26) {
       ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i + TILE, TILE); ctx.stroke();
     }
     ctx.restore();
-    for (let i = 0; i < 30; i++) {
+    const blobs = screen.sealed ? 30 : 16;
+    ctx.save();
+    ctx.globalAlpha = screen.sealed ? 1 : (0.22 + 0.38 * left);
+    for (let i = 0; i < blobs; i++) {
       const x = r() * TILE, y = r() * TILE, rad = 8 + r() * 22;
       const g = ctx.createRadialGradient(x, y, 1, x, y, rad);
       g.addColorStop(0, 'rgba(104,140,54,.5)');
@@ -362,6 +371,7 @@
       ctx.fillStyle = g;
       ctx.beginPath(); ctx.arc(x, y, rad, 0, 7); ctx.fill();
     }
+    ctx.restore();
     ctx.fillStyle = 'rgba(126,168,62,.45)';
     for (let i = 0; i < 8; i++) {
       const x = 12 + r() * (TILE - 24), h = 10 + r() * 44;
@@ -370,11 +380,12 @@
     }
     // 直接长在这块屏上的「吸尘」按钮：人走到门口才亮，点它就开吸
     const pulse = 0.6 + 0.35 * Math.sin(wave * 3 + screen.id);
-    const pr = screen.progress || 0;
-    const on = !!reach || pr > 0;
+    const pr = screen.sealed ? (screen.progress || 0) : (screen.work || 0);
+    const on = !!reach;
+    if (!screen.sealed && !on) return;      // 普通脏屏：不站在上面就不显示按钮
     ctx.save();
-    ctx.translate(TILE / 2, TILE / 2 + (on ? 4 : -2));
-    const bw = 104, bh = 46, bx = -bw / 2, by = -bh / 2;
+    ctx.translate(TILE / 2, TILE - (screen.sealed ? 52 : 30));
+    const bw = screen.sealed ? 104 : 88, bh = screen.sealed ? 46 : 32, bx = -bw / 2, by = -bh / 2;
     // 不铺黑底（扭起来会像一块黑板漏出来）：只留淡淡的青色内芯 + 描边
     const g2 = ctx.createLinearGradient(bx, by, bx, by + bh);
     g2.addColorStop(0, 'rgba(94,241,214,.16)');
@@ -393,7 +404,7 @@
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const label = screen.locked ? '上锁' : '吸尘';
-    ctx.font = 'bold 21px ui-monospace, monospace';
+    ctx.font = 'bold ' + (screen.sealed ? 21 : 17) + 'px ui-monospace, monospace';
     ctx.fillStyle = 'rgba(2,10,12,.85)';
     ctx.fillText(label, 1.5, 3.5);               // 投影，保证在任何底色上都看得清
     ctx.fillStyle = on ? (screen.locked ? '#ffd98a' : '#eaffff') : 'rgba(196,212,226,.66)';
