@@ -867,10 +867,7 @@
     if (now - bumpAt < 380) return;
     bumpAt = now;
     beep(kind === 'sealed' ? 120 : 92, .12, 'square', .028);
-    state.hint = {
-      text: kind === 'sealed' ? '这块屏封死了 · 站在旁边按住吸尘' : '这条边没门 · 转一层把出口对上',
-      until: now + 2400
-    };
+    sayHint(kind === 'sealed' ? '这块屏脏死了 · 站在门口吸开它' : '这条边没门 · 转一层把出口对上', 'warn');
   }
 
   function stepAxis(axis, delta) {
@@ -959,19 +956,19 @@
     const s = cube.screens[id];
     if (!s || !state.running) return;
     if (!s.sealed) {                       // 普通脏屏：只有站在上面才能点它
-      if (s.id !== player.screen) { state.hint = { text: '站到这块屏上再吸', until: performance.now() + 2000 }; return; }
+      if (s.id !== player.screen) { sayHint('站到这块屏上再吸', 'warn'); return; }
       if (s.dust <= 0) return;
       state.vacId = id;
       beep(160, .08, 'square', .04);
       return;
     }
     if (s.locked) {
-      state.hint = { text: '这块屏上锁了 —— 带「万能钥匙」到门口开', until: performance.now() + 2400 };
+      sayHint('这块屏上锁了 —— 带「万能钥匙」到门口开', 'warn');
       beep(110, .09, 'sine', .03);
       return;
     }
     if (!vacReach(id)) {
-      state.hint = { text: '走到这块屏旁边的门口才吸得到', until: performance.now() + 2200 };
+      sayHint('走到这块屏旁边的门口才吸得到', 'warn');
       beep(110, .09, 'sine', .03);
       return;
     }
@@ -1337,6 +1334,7 @@
     obj: document.getElementById('objective')
   };
   let lastHud = '';
+  let lastDust = null;
   function updateHUD() {
     const hintNow = state.hint && performance.now() < state.hint.until ? state.hint.text : '';
     const key = state.score + '|' + cube.twistCount + '|' + state.sealedLeft + '|' + player.hp + '|' + Math.floor(state.time) + '|' + state.vacId + '|' + (cube.preview ? cube.preview.axis + ':' + cube.preview.layer : '-') + '|' + hintNow;
@@ -1348,19 +1346,20 @@
     el.clean.nextElementSibling.textContent = 'DUST';
     el.heart.textContent = '♥'.repeat(Math.max(0, player.hp)) + '·'.repeat(Math.max(0, 4 - player.hp));
     el.time.textContent = LV.timed ? fmtTime(Math.max(0, Math.ceil(state.timeLeft))) : fmtTime(state.time);
-    const hint = state.hint && performance.now() < state.hint.until ? state.hint : null;
-    if (hint) el.obj.lastElementChild.textContent = hint.text;
-    else if (state.dustLeft > 0) el.obj.lastElementChild.textContent = '脏屏走不进去 —— 站到它门口对着吸开，还剩 ' + state.dustLeft + ' 块';
-    else if (state.sealedLeft <= 0) el.obj.lastElementChild.textContent = '核心已恢复 —— 全部干净了';
-    else if (cube.preview) el.obj.lastElementChild.textContent = '正在转：' + layerName(cube.preview.axis, cube.preview.layer) +
+    if (state.dustLeft !== lastDust) {
+      const first = lastDust === null;
+      lastDust = state.dustLeft;
+      if (!first && state.dustLeft > 0) showToast('还剩 ' + state.dustLeft + ' 块脏屏');
+    }
+    if (cube.preview) el.obj.lastElementChild.textContent = '正在转：' + layerName(cube.preview.axis, cube.preview.layer) +
       ' ' + (cube.preview.angle > 1 ? '⟳' : cube.preview.angle < -1 ? '⟲' : '') + '（松手吸附）';
-    else if (state.vacId != null) el.obj.lastElementChild.textContent = '吸尘中…… 一会儿这块就干净了';
-    else if (state.sealedLeft <= 2) el.obj.lastElementChild.textContent = '还剩 ' + state.sealedLeft + ' 块 —— 点屏上的「吸尘」吸掉它';
-    else el.obj.lastElementChild.textContent = '点封死屏上的「吸尘」把它吸开';
+    else if (state.vacId != null) el.obj.lastElementChild.textContent = '吸尘中…… 这块马上就干净了';
+    else if (state.dustLeft > 0) el.obj.lastElementChild.textContent = '脏屏走不进去 —— 站到它门口吸开，还剩 ' + state.dustLeft + ' 块';
+    else el.obj.lastElementChild.textContent = '全部干净了';
   }
 
   // 调试钩子（截图/自检用）
-  window.__cc = { cube, player, state, get ents() { return ents; }, cellSolid, pick, validateLevel, cam, R, Art, keys, update, twistFromPlayer, render, renderScreens, updateHUD, projectPx, chooseMove, inputVec, stepAxis, doorAligned, vacReach, startVacuum, unseal, beginSliceDrag, decideSlice, get drag() { return drag; } };
+  window.__cc = { cube, player, state, get ents() { return ents; }, cellSolid, pick, validateLevel, cam, R, Art, keys, update, twistFromPlayer, render, renderScreens, updateHUD, projectPx, chooseMove, inputVec, stepAxis, doorAligned, vacReach, startVacuum, unseal, beginSliceDrag, decideSlice, sayHint, get drag() { return drag; } };
 
   /* ---------------- 启动 ---------------- */
   renderScreens();
@@ -1410,6 +1409,7 @@
       actx = new (window.AudioContext || window.webkitAudioContext)();
     } catch (e) { actx = null; }
     beep(420, .12, 'square', .04);
+    showToast('把 ' + state.dustLeft + ' 块脏屏吸开才能走进去', 'warn');
   }
   const TIER_TEXT = {
     1: '一块立方体，6 个面就是 6 块屏幕。跨过一条棱，你就走到另一块屏了。脏的地块走不进去，站在门口对着吸开它。',
@@ -1439,7 +1439,20 @@
     const btn = document.getElementById('btn-start');
     if (btn) btn.textContent = '开始第 ' + LV.lv + ' 关';
   }
-  function sayHint(text) { state.hint = { text, until: performance.now() + 2000 }; }
+  let toastTimer = 0;
+  function showToast(text, kind) {
+    const el = document.getElementById('toast');
+    if (!el) return;
+    el.textContent = text;
+    el.className = 'show' + (kind === 'warn' ? ' warn' : '');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.className = ''; }, 1600);
+  }
+
+  function sayHint(text, kind) {
+    state.hint = { text, until: performance.now() + 1800 };
+    showToast(text, kind);
+  }
 
   const DIR_NAMES = ['-v', '+u', '+v', '-u'];
   const MARK_COLORS = ['#ff6b8a', '#7ff3d0', '#e8b55a', '#a06bff'];
@@ -1492,7 +1505,7 @@
       const p1 = pass(cube.simulateTwist(f.axis, f.layer, +1));
       const p2 = pass(cube.simulateTwist(f.axis, f.layer, -1));
       st.uses--;
-      state.hint = { text: '预演：本层通路 ' + b + ' 条 ｜ 扭 +90° → ' + p1 + ' ｜ 扭 -90° → ' + p2, until: performance.now() + 6000 };
+      sayHint('预演：本层通路 ' + b + ' 条 ｜ +90° → ' + p1 + ' ｜ -90° → ' + p2);
     } else if (k === 'repair') {
       player.hp = Math.min(5, player.hp + 2); st.uses--; beep(660, .12, 'sine', .05); sayHint('维修包：回 2 点血');
     }

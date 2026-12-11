@@ -129,10 +129,13 @@
     };
     const glow = (side) => {
       // 门就是“墙上的一个洞”：洞里不画任何线，免得看起来像一堵薄墙
+      // 脏屏（走不进去）不画箭头 —— 有箭头却不能走会让人误解
+      if (!screen.sealed) {
       if (side === '-v') chevron(mid, 14, 0, -1);
       if (side === '+v') chevron(mid, TILE - 14, 0, 1);
       if (side === '-u') chevron(14, mid, -1, 0);
       if (side === '+u') chevron(TILE - 14, mid, 1, 0);
+      }
       ctx.globalAlpha = .17;
       let g;
       if (side === '-v') { g = ctx.createLinearGradient(0, 0, 0, cs * 2.2); g.addColorStop(0, z.accent); g.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = g; ctx.fillRect(mid - cs, 0, cs * 2, cs * 2.2); }
