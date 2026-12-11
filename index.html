@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>CUBE CLEANER · 方块清洁工</title>
-<link rel="stylesheet" href="style.css?v=20261211w">
+<link rel="stylesheet" href="style.css?v=20261211y">
 </head>
 <body>
 <div id="app">
@@ -38,22 +38,15 @@
       <div class="stick-knob"></div>
     </div>
     <div class="acts">
-      <div class="twist-row">
-        <button data-twist="-1">⟲ 转面</button>
-        <button data-twist="1">⟳ 转面</button>
-      </div>
       <button id="btn-locate" title="把玩家所在的那一面转到正对镜头">◎ 定位</button>
-      <button id="btn-vac" title="按住吸尘：把脚下这块屏吸干净">吸尘</button>
-      <div id="gear-bar"></div>
-      <button id="rot-mode" title="切换旋转手感">旋转：跟手</button>
     </div>
   </div>
 
   <!-- 右下角提示 -->
   <div id="tips">
     <span>摇杆 / WASD 移动（四向）</span>
-    <span>点「吸尘」开始吸</span>
-    <span>在魔方上滑动 → 转面，松手自动吸附</span>
+    <span>点脏屏上的「吸尘」</span>
+    <span>在魔方上滑动 → 扭层，松手吸附</span>
     <span>拖动空白 转视角</span>
   </div>
 
@@ -101,10 +94,10 @@
     window.addEventListener('unhandledrejection', function (e) { show(String(e.reason)); });
   })();
 </script>
-<script src="js/gl.js?v=20261211w"></script>
-<script src="js/cube.js?v=20261211w"></script>
-<script src="js/art.js?v=20261211w"></script>
-<script src="js/levels.js?v=20261211w"></script>
-<script src="js/game.js?v=20261211w"></script>
+<script src="js/gl.js?v=20261211y"></script>
+<script src="js/cube.js?v=20261211y"></script>
+<script src="js/art.js?v=20261211y"></script>
+<script src="js/levels.js?v=20261211y"></script>
+<script src="js/game.js?v=20261211y"></script>
 </body>
 </html>

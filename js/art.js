@@ -442,8 +442,8 @@
 
     if (!on) return;                        // 只有够得着/挨着的脏屏才画按钮
     ctx.save();
-    ctx.translate(TILE / 2, TILE - (screen.sealed ? 52 : 30));
-    const bw = screen.sealed ? 104 : 88, bh = screen.sealed ? 46 : 32, bx = -bw / 2, by = -bh / 2;
+    ctx.translate(TILE / 2, TILE - 38);
+    const bw = 124, bh = 42, bx = -bw / 2, by = -bh / 2;
     // 不铺黑底（扭起来会像一块黑板漏出来）：只留淡淡的青色内芯 + 描边
     const g2 = ctx.createLinearGradient(bx, by, bx, by + bh);
     g2.addColorStop(0, 'rgba(94,241,214,.16)');
@@ -462,7 +462,7 @@
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const label = screen.locked ? '上锁' : '吸尘';
-    ctx.font = 'bold ' + (screen.sealed ? 21 : 17) + 'px ui-monospace, monospace';
+    ctx.font = 'bold 22px ui-monospace, monospace';
     ctx.fillStyle = 'rgba(2,10,12,.85)';
     ctx.fillText(label, 1.5, 3.5);               // 投影，保证在任何底色上都看得清
     ctx.fillStyle = on ? (screen.locked ? '#ffd98a' : '#eaffff') : 'rgba(196,212,226,.66)';

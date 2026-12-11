@@ -436,6 +436,17 @@
   }, { passive: false });
   window.addEventListener('keyup', e => { keys[e.code] = false; });
 
+  /* 右下角按钮精简后，装备用数字键 1-7 触发（手机端后续再补入口） */
+  const GEAR_KEYS = ['long', 'boots', 'marker', 'ghost', 'key', 'slow', 'repair'];
+  window.addEventListener('keydown', e => {
+    const i = '1234567'.indexOf(e.key);
+    if (i < 0 || !state.running) return;
+    const k = GEAR_KEYS[i];
+    if (!k || !gearState[k]) return;
+    if (k === 'long') { sayHint('长吸管是被动的，不用按'); return; }
+    useGear(k);
+  });
+
   document.querySelectorAll('[data-twist]').forEach(b => {
     b.addEventListener('click', () => twistFromPlayer(parseInt(b.dataset.twist, 10)));
   });
@@ -1239,7 +1250,7 @@
       }
     }
     if (vacAim && (!state.vacAim || state.vacAim.id !== vacAim.id) && state.vacId == null) {
-      sayHint('就位了 —— 按住「吸尘」把这块吸开', 'warn');
+      sayHint('就位了 —— 点这块屏上的「吸尘」', 'warn');
     }
     state.vacAim = vacAim;
     const bv = document.getElementById('btn-vac');
