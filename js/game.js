@@ -322,6 +322,9 @@
     shake: 0
   };
   state.total = SEALED_IDS.length + LOCKED_IDS.length;
+  // 通关条件改成"全场尘土清干净"：封死屏整块算一处，普通屏按污渍数量算
+  state.dustTotal = cube.screens.reduce((a, s) => a + (s.sealed ? 1 : s.stains.length), 0);
+  state.dustLeft = state.dustTotal;
   state.coinsLeft = cube.screens.reduce((a, s) => a + s.coins.length, 0);
   state.coinsTotal = state.coinsLeft;
 
@@ -923,12 +926,13 @@
     s.grid = buildGrid(s);          // 解封后这屏的门才算数
     Art.bakeAll([s]);
     state.sealedLeft--;
+    state.dustLeft = Math.max(0, state.dustLeft - 1);
     state.score += 500;
     state.shake = 0.6;
     beep(240, .18, 'square', .05);
     setTimeout(() => beep(360, .16, 'square', .05), 110);
     setTimeout(() => beep(520, .22, 'square', .05), 220);
-    if (state.sealedLeft <= 0) win();
+    checkClear();
   }
 
   // 直接点封死屏上的「吸尘」→ 开始吸这块
@@ -987,7 +991,9 @@
         st.work += dt;
         if (st.work > 0.55) {
           st.cleaned = true; state.score += 40;
+          state.dustLeft = Math.max(0, state.dustLeft - 1);
           beep(700, .08, 'sine', .03);
+          checkClear();
         }
       }
     }
@@ -1034,7 +1040,6 @@
       if (c.got) continue;
       if (Math.hypot(c.u - player.u, c.v - player.v) < 0.09) {
         c.got = true; state.score += c.val; state.coinsLeft--; beep(880, .07, 'square', .03);
-        if (state.total === 0 && state.coinsLeft <= 0) win();
       }
     }
   }
@@ -1052,6 +1057,10 @@
     if (!LV.timed || !state.running) return;
     state.timeLeft -= dt;
     if (state.timeLeft <= 0) { state.timeLeft = 0; gameOver('时间到了 —— 这一关限时 ' + fmtTime(LV.timed)); }
+  }
+
+  function checkClear() {
+    if (state.running && state.dustLeft <= 0) win();
   }
 
   function win() {
@@ -1074,7 +1083,7 @@
     card.innerHTML =
       '<div class="wall-kicker">' + (kind === 'win' ? 'CUBE RESTORED' : 'CORE DAMAGED') + '</div>' +
       '<h1>' + (kind === 'win' ? 'CLEAR!' : 'GAME OVER') + '</h1>' +
-      '<h2 style="font-size:13px">' + (kind === 'win' ? (state.total === 0 ? '金币全部捡齐' : '所有封死的屏幕都干净了') : '小机器人需要维修') + '</h2>' +
+      '<h2 style="font-size:13px">' + (kind === 'win' ? '全场尘土清干净了' : '小机器人需要维修') + '</h2>' +
       '<div class="stat-grid">' +
         '<div class="stat"><b>' + state.score + '</b><span>SCORE</span></div>' +
         '<div class="stat"><b>' + cube.twistCount + '</b><span>TWIST</span></div>' +
@@ -1293,18 +1302,13 @@
     lastHud = key;
     el.score.textContent = state.score;
     el.twist.textContent = cube.twistCount;
-    if (state.total === 0) {
-      el.clean.textContent = (state.coinsTotal - state.coinsLeft) + '/' + state.coinsTotal;
-      el.clean.nextElementSibling.textContent = 'COINS';
-    } else {
-      el.clean.textContent = (state.total - state.sealedLeft) + '/' + state.total;
-      el.clean.nextElementSibling.textContent = 'SEALED';
-    }
+    el.clean.textContent = (state.dustTotal - state.dustLeft) + '/' + state.dustTotal;
+    el.clean.nextElementSibling.textContent = 'DUST';
     el.heart.textContent = '♥'.repeat(Math.max(0, player.hp)) + '·'.repeat(Math.max(0, 4 - player.hp));
     el.time.textContent = LV.timed ? fmtTime(Math.max(0, Math.ceil(state.timeLeft))) : fmtTime(state.time);
     const hint = state.hint && performance.now() < state.hint.until ? state.hint : null;
     if (hint) el.obj.lastElementChild.textContent = hint.text;
-    else if (state.total === 0) el.obj.lastElementChild.textContent = '捡齐 ' + state.coinsTotal + ' 枚金币就过关 —— 顺着屏幕跨过棱走';
+    else if (state.dustLeft > 0) el.obj.lastElementChild.textContent = '把尘土清干净就通关 —— 还剩 ' + state.dustLeft + ' 处（金币只是加分）';
     else if (state.sealedLeft <= 0) el.obj.lastElementChild.textContent = '核心已恢复 —— 全部干净了';
     else if (cube.preview) el.obj.lastElementChild.textContent = '正在转：' + layerName(cube.preview.axis, cube.preview.layer) +
       ' ' + (cube.preview.angle > 1 ? '⟳' : cube.preview.angle < -1 ? '⟲' : '') + '（松手吸附）';

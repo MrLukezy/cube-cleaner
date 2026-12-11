@@ -88,7 +88,21 @@ async def main():
             for (let i = 0; i < 400 && sealed.sealed; i++) update(1/60);
             keys.Space = false;
           }
+          // 通关条件：全场尘土清干净（封死屏算一处，其余按污渍）
+          const dustBefore = state.dustLeft;
+          let cleaned = 0;
+          for (const s of cube.screens) {
+            for (const st of s.stains) {
+              if (st.cleaned) continue;
+              player.screen = s.id; player.u = st.u; player.v = st.v;
+              keys.Space = true;
+              for (let i = 0; i < 120 && !st.cleaned; i++) update(1/60);
+              keys.Space = false;
+              if (st.cleaned) cleaned++;
+            }
+          }
           return {clickVac, sealedLeft: state.sealedLeft, score: state.score, running: state.running,
+                  dustBefore, dustLeft: state.dustLeft, cleaned,
                   wall: document.getElementById('wall').className};
         }""")
 
