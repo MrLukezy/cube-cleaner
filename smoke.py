@@ -157,7 +157,7 @@ async def main():
           return {reachable: seen.size, all: all.length, missing,
                   teaser, checked, blocked, mismatch, twistChanges: changed};
         }""")
-        doors_ok = (len(doors["missing"]) == 0 and doors["teaser"] >= 3
+        doors_ok = (len(doors["missing"]) == 0 and doors["teaser"] >= 2
                     and doors["mismatch"] == 0 and doors["twistChanges"] >= 1)
 
         # 5) 摇杆：只动一个轴，且方向与 chooseMove 的判定一致

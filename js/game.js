@@ -14,6 +14,7 @@
   if (!window.levelById) window.levelById = (lv) => window.LEVELS[0];
 
   const QS = new URLSearchParams(location.search);
+  if (QS.get('bodies') === '0') window.__noBodies = true;   // 调试：关掉机身，只看屏幕
   const PROG0 = (function () { try { return Math.max(1, +localStorage.getItem('cc-progress') || 1); } catch (e) { return 1; } })();
   const LV_NO = Math.max(1, Math.min(PROG0, Math.min(LEVELS.length, parseInt(QS.get('lv') || String(PROG0), 10) || 1)));
   const LV = levelById(LV_NO);
@@ -1242,6 +1243,11 @@
     const proj = GLX.M4.perspective(FOV, canvas.clientWidth / canvas.clientHeight, 0.1, 80);
     const view = GLX.M4.lookAt(eye, camTarget(), [0, 1, 0]);
     R.begin(proj, view);
+
+    /* 实心内核：整颗魔方垫一个略小于屏幕面的实心方块。
+       方块之间本来有 3% 的缝，斜着看会顺着缝隙看到内部（一大片暗色板子 = 玩家说的"黑块"）。
+       有了内核，缝隙里永远是塑料灰，斜角也不会出现黑洞。 */
+    R.box(GLX.M4.ident(), [0, 0, 0], 1.92, [0.30, 0.34, 0.40], 0.10);
 
     // 机身（角块是实体塑料块，扭面时露出来的侧面不能是纯黑，否则像"黑屏/破洞"）
     if (window.__noBodies !== true) for (const m of cube.modules) {
