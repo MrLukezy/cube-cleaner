@@ -348,7 +348,7 @@
     const r = rng(screen.id + 7);
     // 尘土越厚越不透明；清的过程中整块地逐渐露出来
     const left = screen.sealed ? 1 : Math.max(0, 1 - (screen.work || 0));
-    const base = screen.sealed ? 0.9 : 0.34 + 0.3 * left;
+    const base = screen.sealed ? 0.92 : 0.55 + 0.25 * left;
     ctx.fillStyle = 'rgba(10,16,10,' + base.toFixed(3) + ')';
     ctx.fillRect(0, 0, TILE, TILE);
     // 危险斜条纹
@@ -362,7 +362,7 @@
     ctx.restore();
     const blobs = screen.sealed ? 30 : 16;
     ctx.save();
-    ctx.globalAlpha = screen.sealed ? 1 : (0.22 + 0.38 * left);
+    ctx.globalAlpha = screen.sealed ? 1 : (0.5 + 0.4 * left);
     for (let i = 0; i < blobs; i++) {
       const x = r() * TILE, y = r() * TILE, rad = 8 + r() * 22;
       const g = ctx.createRadialGradient(x, y, 1, x, y, rad);
@@ -383,7 +383,8 @@
     ctx.save();
     ctx.setLineDash([9, 7]);
     ctx.lineWidth = 3;
-    ctx.strokeStyle = 'rgba(255,196,92,' + (0.35 + 0.3 * Math.sin(wave * 2.6 + screen.id)).toFixed(3) + ')';
+    ctx.strokeStyle = 'rgba(255,196,92,' + (0.6 + 0.3 * Math.sin(wave * 2.6 + screen.id)).toFixed(3) + ')';
+    ctx.lineWidth = 4;
     ctx.strokeRect(6, 6, TILE - 12, TILE - 12);
     ctx.restore();
 
@@ -391,6 +392,19 @@
     const pulse = 0.6 + 0.35 * Math.sin(wave * 3 + screen.id);
     const pr = screen.sealed ? (screen.progress || 0) : (screen.work || 0);
     const on = !!reach;
+    if (!on) {                                  // 够不着：中间给个「尘」标记
+      ctx.save();
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.font = 'bold 26px ui-monospace, monospace';
+      ctx.fillStyle = 'rgba(255,196,92,.85)';
+      ctx.fillText('尘', TILE / 2, TILE / 2 - 4);
+      ctx.font = 'bold 10px ui-monospace, monospace';
+      ctx.fillStyle = 'rgba(255,224,170,.7)';
+      ctx.fillText('走到门口', TILE / 2, TILE / 2 + 18);
+      ctx.restore();
+      return;
+    }
+
     if (!on) return;                        // 只有够得着/挨着的脏屏才画按钮
     ctx.save();
     ctx.translate(TILE / 2, TILE - (screen.sealed ? 52 : 30));

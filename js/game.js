@@ -1384,9 +1384,23 @@
     cam.phi = cam.gphi = Math.max(-1.25, Math.min(1.25, pitch * 0.75 + 0.35));
   }
 
+  /* 开局把镜头调到一个"能看到脏屏"的角度：脏屏在底面就把视角压到下方 */
+  function aimAtDirty() {
+    let top = 0, bottom = 0;
+    for (const s of cube.screens) {
+      if (!s.sealed) continue;
+      const d = cube.screenGeometry(s).d;
+      if (d[1] > 0.5) top++;
+      if (d[1] < -0.5) bottom++;
+    }
+    if (bottom > 0 && top === 0) { cam.phi = cam.gphi = -0.55; }
+    else if (top > 0 && bottom === 0) { cam.phi = cam.gphi = 0.62; }
+  }
+
   function startGame() {
     const wall = document.getElementById('wall');
     if (!wall.classList.contains('show') || state.started) return;
+    aimAtDirty();
 
     wall.classList.remove('show');
     wall.classList.add('hide');
