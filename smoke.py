@@ -57,50 +57,46 @@ async def main():
           return {before: +before.toFixed(5), after: +after.toFixed(5), twists: cube.twistCount};
         }""")
 
-        # 3) 吸尘解锁全部封死屏 → 通关
+        # 3) 脏屏不能走 → 站门口吸开 → 一路扩张到全场干净 → 通关
         play = await pg.evaluate("""() => {
           const {cube, player, state, update, keys} = __cc;
-          // 先验证「点屏上的吸尘」：把 vacId 指到某块封死屏，推进时间应自动解封
-          const s0 = cube.screens.find(x => x.sealed);
-          const b0 = state.sealedLeft;
-          state.vacId = s0.id;
-          for (let i = 0; i < 400 && s0.sealed; i++) update(1/60);
-          const clickVac = {id: s0.id, sealed: s0.sealed, before: b0, after: state.sealedLeft, vacId: state.vacId};
-          let guard = 0;
-          while (state.sealedLeft > 0 && guard++ < 40) {
-            const sealed = cube.screens.find(s => s.sealed);
-            let from = null, dir = null;
+          const DP = {'-v':[0.5,0],'+v':[0.5,1],'-u':[0,0.5],'+u':[1,0.5]};
+          const frontier = () => {
             for (const s of cube.screens) {
               if (s.sealed) continue;
               for (const d of ['-u','+u','-v','+v']) {
-                const a = cube.adj[s.id][d];
-                if (a && a.nb === sealed.id) { from = s; dir = d; break; }
+                const a = cube.adj[s.id][d]; if (!a) continue;
+                const nb = cube.screens[a.nb];
+                if (!nb.sealed) continue;
+                if (s.doors[d] && nb.doors[a.type]) return { s, d, nb };
               }
-              if (from) break;
             }
-            if (!from) return {err: 'no neighbour'};
-            // 新规则：必须走到那条边的门口才吸得到
-            const DP = { '-v': [0.5, 0], '+v': [0.5, 1], '-u': [0, 0.5], '+u': [1, 0.5] };
-            player.screen = from.id;
-            player.u = DP[dir][0]; player.v = DP[dir][1];
-            if (!__cc.vacReach(sealed.id)) return {err: 'reach check failed', dir: dir};
+            return null;
+          };
+          const f0 = frontier();
+          if (!f0) return { err: 'no frontier' };
+          // 点屏上的「吸尘」：站到门口后 vacId 指向它，推进时间应自动解封
+          player.screen = f0.s.id; player.u = DP[f0.d][0]; player.v = DP[f0.d][1];
+          const reach = __cc.vacReach(f0.nb.id);
+          const b0 = state.sealedLeft;
+          state.vacId = f0.nb.id;
+          for (let i = 0; i < 400 && f0.nb.sealed; i++) update(1/60);
+          const clickVac = {id: f0.nb.id, sealed: f0.nb.sealed, before: b0, after: state.sealedLeft, vacId: state.vacId, reach};
+
+          // 然后一路"找边界 → 门口按住 → 吸开"，直到全场干净
+          let guard = 0, steps = 0;
+          while (state.dustLeft > 0 && guard++ < 400) {
+            const f = frontier();
+            if (!f) break;
+            player.screen = f.s.id; player.u = DP[f.d][0]; player.v = DP[f.d][1];
             keys.Space = true;
-            for (let i = 0; i < 400 && sealed.sealed; i++) update(1/60);
+            for (let i = 0; i < 600 && f.nb.sealed; i++) update(1/60);
             keys.Space = false;
-          }
-          // 通关条件：把每一块屏的尘土都吸干净（封死屏要先在门口吸开）
-          const dustBefore = state.dustLeft;
-          let cleaned = 0;
-          for (const s of cube.screens) {
-            if (s.sealed || s.dust <= 0) continue;
-            player.screen = s.id; player.u = 0.5; player.v = 0.5;
-            keys.Space = true;
-            for (let i = 0; i < 240 && s.dust > 0; i++) update(1/60);
-            keys.Space = false;
-            if (s.dust <= 0) cleaned++;
+            if (f.nb.sealed) break;
+            steps++;
           }
           return {clickVac, sealedLeft: state.sealedLeft, score: state.score, running: state.running,
-                  dustBefore, dustLeft: state.dustLeft, cleaned,
+                  dustTotal: state.dustTotal, dustLeft: state.dustLeft, steps,
                   wall: document.getElementById('wall').className};
         }""")
 
@@ -123,21 +119,21 @@ async def main():
         doors = await pg.evaluate("""() => {
           const {cube, player, doorAligned, stepAxis} = __cc;
           const E = ['-u','+u','-v','+v'];
+          // 只看门本身：不管尘土（脏屏不能走是另一条规则）
           const seen = new Set([player.screen]); const q = [player.screen];
           while (q.length) { const c = q.shift();
             for (const d of E) { const a = cube.adj[c][d];
-              if (a && !cube.screens[a.nb].sealed && doorAligned(c, d) && !seen.has(a.nb)) { seen.add(a.nb); q.push(a.nb); } } }
-          const unsealed = cube.screens.filter(s => !s.sealed).map(s => s.id);
-          const missing = unsealed.filter(i => !seen.has(i));
+              if (a && doorAligned(c, d) && !seen.has(a.nb)) { seen.add(a.nb); q.push(a.nb); } } }
+          const all = cube.screens.map(s => s.id);
+          const missing = all.filter(i => !seen.has(i));
           let teaser = 0;
-          for (const s of cube.screens) { if (s.sealed) continue;
+          for (const s of cube.screens) {
             for (const d of E) if (s.doors[d] && !doorAligned(s.id, d)) teaser++; }
           const cases = [['u', 1, .95, .5, '+u'], ['u', -1, .05, .5, '-u'],
                          ['v', 1, .5, .95, '+v'], ['v', -1, .5, .05, '-v']];
           let mismatch = 0, blocked = 0, checked = 0;
           const back = player.screen;
           for (const s of cube.screens) {
-            if (s.sealed) continue;
             for (const [axis, dir, u0, v0, dn] of cases) {
               player.screen = s.id; player.u = u0; player.v = v0;
               const before = player.screen;
@@ -145,7 +141,7 @@ async def main():
               const target = adj ? cube.screens[adj.nb] : null;
               stepAxis(axis, dir * 0.2);
               const moved = player.screen !== before;
-              const expect = doorAligned(s.id, dn) && target && !target.sealed;
+              const expect = doorAligned(s.id, dn) && target && !target.sealed;   // 脏屏走不进去
               checked++; if (!moved) blocked++;
               if (moved !== !!expect) mismatch++;
             }
@@ -158,7 +154,7 @@ async def main():
           for (let i = 0; i < 80; i++) __cc.update(1/60);
           const after2 = snap();
           const changed = before2.filter((v, i) => v !== after2[i]).length;
-          return {reachable: seen.size, unsealed: unsealed.length, missing,
+          return {reachable: seen.size, all: all.length, missing,
                   teaser, checked, blocked, mismatch, twistChanges: changed};
         }""")
         doors_ok = (len(doors["missing"]) == 0 and doors["teaser"] >= 3
@@ -221,8 +217,8 @@ async def main():
                 if not await pg.evaluate("()=>__cc.cube.busy"): break
             small = await pg.evaluate("()=>({tw:__cc.cube.twistCount, busy:__cc.cube.busy})")
             await pg.mouse.move(x, y); await pg.mouse.down()
-            for k in range(1, 7):
-                await pg.mouse.move(x + k*22, y); await pg.wait_for_timeout(50)
+            for k in range(1, 9):
+                await pg.mouse.move(x + k*30, y); await pg.wait_for_timeout(50)
             await pg.mouse.up()
             for _ in range(60):
                 await pg.wait_for_timeout(120)

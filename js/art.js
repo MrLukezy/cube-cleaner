@@ -278,7 +278,7 @@
     // 尘土：整块屏都是脏的。清洁度 = screen.work（0→1），越清越透
     if (screen.sealed || screen.dust > 0) {
       const onTile = !!(st.player && st.player.screen === screen.id);
-      drawGrime(ctx, screen, wave, st.reach || onTile, onTile, st.vacing);
+      drawGrime(ctx, screen, wave, st.reach || onTile, onTile || st.near, st.vacing);
       if (screen.sealed) {
         ctx.fillStyle = 'rgba(3,8,10,.34)';
         ctx.fillRect(0, 0, TILE, TILE);
@@ -378,11 +378,20 @@
       ctx.fillRect(x, 0, 3, h);
       ctx.beginPath(); ctx.arc(x + 1.5, h, 3, 0, 7); ctx.fill();
     }
+    // 脏屏统一套一圈琥珀虚线框：一眼看出"这块进不去、要吸"
+    if (!screen.sealed) { /* 这里 sealed 已在上面判断过，走到这说明是脏屏 */ }
+    ctx.save();
+    ctx.setLineDash([9, 7]);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(255,196,92,' + (0.35 + 0.3 * Math.sin(wave * 2.6 + screen.id)).toFixed(3) + ')';
+    ctx.strokeRect(6, 6, TILE - 12, TILE - 12);
+    ctx.restore();
+
     // 直接长在这块屏上的「吸尘」按钮：人走到门口才亮，点它就开吸
     const pulse = 0.6 + 0.35 * Math.sin(wave * 3 + screen.id);
     const pr = screen.sealed ? (screen.progress || 0) : (screen.work || 0);
     const on = !!reach;
-    if (!screen.sealed && !on) return;      // 普通脏屏：不站在上面就不显示按钮
+    if (!on) return;                        // 只有够得着/挨着的脏屏才画按钮
     ctx.save();
     ctx.translate(TILE / 2, TILE - (screen.sealed ? 52 : 30));
     const bw = screen.sealed ? 104 : 88, bh = screen.sealed ? 46 : 32, bx = -bw / 2, by = -bh / 2;

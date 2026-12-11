@@ -24,7 +24,7 @@
   const CELL = 1 / GRID;
   const PR = 0.042;            // 机器人碰撞半径（屏幕坐标）
   const SPEED = 0.62;          // 屏/秒
-  const SEAL_TIME = 2.4;       // 吸开一块封死屏所需秒数
+  const SEAL_TIME = 1.8;       // 吸开一块脏屏（整块地）所需秒数
   const TILE_VAC = 1.6;        // 吸干净"一整块屏"的地面所需秒数
   const SLOW_FACTOR = 0.5;
 
@@ -251,18 +251,46 @@
 
   for (const s of cube.screens) {
     s.locked = LOCKED_IDS.indexOf(s.id) >= 0;
-    s.sealed = SEALED_IDS.indexOf(s.id) >= 0 || s.locked;
+    s.sealed = SEALED_IDS.indexOf(s.id) >= 0 || s.locked;   // 门设计用
   }
   const doors = buildDoors(START_ID);
 
+  /* 开局就干净的那几块：从出生屏沿"两边都有门"的边 BFS，最近的 N 块 */
+  const CLEAN = (() => {
+    const want = Math.max(1, Math.min(cube.screens.length, LV.clean || 1));
+    // 按"两边都有门"的边做 BFS，算出每块屏到出生点的门距
+    const dist = new Map([[START_ID, 0]]);
+    const q = [START_ID];
+    while (q.length) {
+      const cur = q.shift();
+      for (const d of EDGES) {
+        const a = cube.adj[cur] && cube.adj[cur][d];
+        if (!a || dist.has(a.nb)) continue;
+        if (!doors[cur][d]) continue;
+        if (!doors[a.nb][a.type]) continue;
+        dist.set(a.nb, dist.get(cur) + 1);
+        q.push(a.nb);
+      }
+    }
+    // 出生点必干净；其余干净名额给"离得最远"的屏 ——
+    // 这样开局紧挨着玩家的就是脏屏，一眼就能看到要吸什么
+    const rest = cube.screens.map(s => s.id).filter(id => id !== START_ID)
+      .sort((a, b) => (dist.get(b) ?? -1) - (dist.get(a) ?? -1));
+    const set = new Set([START_ID]);
+    for (const id of rest) { if (set.size >= want) break; set.add(id); }
+    return set;
+  })();
+
   for (const s of cube.screens) {
     s.doors = doors[s.id];
-    s.grid = buildGrid(s);
     s.progress = 0;
-    s.stains = [];          // 已废弃：尘土改按整块屏算
+    s.stains = [];
     s.coins = [];
-    s.dust = 1;             // 每块屏整块都是脏的 —— 吸尘 = 把这一块地清干净
-    s.work = 0;             // 这块屏的吸尘进度 0→1
+    // 有尘土的屏 = 走不进去的地块，必须先站在隔壁门口吸干净
+    s.sealed = !CLEAN.has(s.id) || s.locked;
+    s.dust = s.sealed ? 1 : 0;
+    s.work = s.sealed ? 0 : 1;
+    s.grid = buildGrid(s);
   }
 
   const player = {
@@ -278,7 +306,7 @@
     while (placed < LV.slimes && tries < 400) {
       tries++;
       const s = cube.screens[Math.floor(r() * cube.screens.length)];
-      if (s.sealed || s.id === player.screen) continue;
+      if (s.id === player.screen) continue;
       const x = 2 + Math.floor(r() * 6), y = 2 + Math.floor(r() * 6);
       if (s.grid[y * GRID + x]) continue;
       ents.push({ type: 'slime', screen: s.id, u: (x + 0.5) / GRID, v: (y + 0.5) / GRID, seed: r() * 9, hp: 1, hurt: 0, dx: r() - 0.5, dy: r() - 0.5 });
@@ -289,7 +317,6 @@
     while (coins < LV.coins && tries < 500) {
       tries++;
       const s = cube.screens[Math.floor(r() * cube.screens.length)];
-      if (s.sealed) continue;
       const x = 2 + Math.floor(r() * 6), y = 2 + Math.floor(r() * 6);
       if (s.grid[y * GRID + x]) continue;
       s.coins.push({ u: (x + 0.5) / GRID, v: (y + 0.5) / GRID, got: false, val: 25 });
@@ -304,7 +331,7 @@
     started: false,
     score: 0,
     time: 0,
-    sealedLeft: SEALED_IDS.length + LOCKED_IDS.length,
+    sealedLeft: cube.screens.filter(s => s.sealed).length,
     vacId: null,
     spot: 0,
     slowUntil: 0,
@@ -317,10 +344,10 @@
     t: 0,
     shake: 0
   };
-  state.total = SEALED_IDS.length + LOCKED_IDS.length;
+  state.total = cube.screens.filter(s => s.sealed).length;
   // 通关条件改成"全场尘土清干净"：封死屏整块算一处，普通屏按污渍数量算
-  state.dustTotal = cube.screens.filter(s => s.dust > 0).length;
-  state.dustLeft = state.dustTotal;
+  state.dustTotal = cube.screens.length;
+  state.dustLeft = state.sealedLeft;
   state.coinsLeft = cube.screens.reduce((a, s) => a + s.coins.length, 0);
   state.coinsTotal = state.coinsLeft;
 
@@ -575,7 +602,7 @@
     const g = cube.screenGeometry(hit.screen);
     drag = {
       mode: 'twist', slice: true,
-      hit, d: g.d, u: g.u, v: g.v, modId: hit.screen.id,
+      hit, d: g.d, u: g.u, v: g.v, modId: hit.screen.id, hitId: hit.screen.id,
       P: hit.p,                       // 抓点（世界坐标）
       x0: px, y0: py, lx: px, ly: py,
       axis: null, layer: 0, angle: 0, moved: 0
@@ -605,7 +632,7 @@
     const tl = Math.hypot(tx, ty) || 1;
     drag.tx = tx / tl; drag.ty = ty / tl;             // 屏幕上的切向
     const pa = projectPx([n[0] * dotn, n[1] * dotn, n[2] * dotn]);
-    drag.rpx = Math.max(30, Math.hypot(p0[0] - pa[0], p0[1] - pa[1])) * 0.55;  // 抓点像素半径（带手感增益）
+    drag.rpx = Math.max(26, Math.hypot(p0[0] - pa[0], p0[1] - pa[1])) * 0.78;  // 抓点像素半径（带手感增益）
     drag.axis = ai; drag.layer = layer;
     return true;
   }
@@ -684,11 +711,6 @@
     const px = e.clientX - rect.left, py = e.clientY - rect.top;
     const hit = pick(px, py);
     if (e.button === 2 || !hit || rotMode === 'view') { startOrbit(e); return; }
-    // 封死屏上的「吸尘」是按钮：点一下开吸，拖则不扭面
-    if (cube.screens[hit.screen.id].sealed) {
-      drag = { mode: 'vacTap', id: hit.screen.id, sx: px, sy: py, ox: px, oy: py, hit, moved: 0 };
-      return;
-    }
     const ok = rotMode === 'slice' ? beginSliceDrag(hit, px, py) : beginTwistDrag(e, hit, px, py);
     if (!ok) startOrbit(e);
   });
@@ -753,21 +775,6 @@
     if (!drag) { updateHover(e.clientX - rect0.left, e.clientY - rect0.top); return; }
     const rect = rect0;
     const px = e.clientX - rect.left, py = e.clientY - rect.top;
-    if (drag.mode === 'vacTap') {
-      drag.moved += Math.abs(px - drag.sx) + Math.abs(py - drag.sy);
-      drag.sx = px; drag.sy = py;
-      // 拖起来就不是"点按钮"了 —— 转成扭面，别让封死屏上的拖动变成没反应
-      if (drag.moved > 12 && drag.hit) {
-        const hit = drag.hit, ox = drag.ox, oy = drag.oy;
-        const ok = rotMode === 'slice' ? beginSliceDrag(hit, ox, oy) : beginTwistDrag(null, hit, ox, oy);
-        if (ok) {
-          drag.lx = ox; drag.ly = oy;
-          (drag.slice ? sliceMove : twistMove)(px, py);   // 把已经拖出来的这段位移补上
-        }
-      }
-      return;
-    }
-
     if (drag.mode === 'orbit') {
       cam.gtheta = drag.theta - (e.clientX - drag.x) * 0.008;
       cam.gphi = Math.max(-1.0, Math.min(1.15, drag.phi + (e.clientY - drag.y) * 0.006));
@@ -779,9 +786,12 @@
   });
 
   function endDrag() {
-    if (drag && drag.mode === 'vacTap') {
-      if (drag.moved < 14) startVacuum(drag.id);
+    if (drag && drag.mode === 'twist' && drag.moved < 8 && drag.hitId != null
+        && cube.screens[drag.hitId] && cube.screens[drag.hitId].sealed) {
+      const id = drag.hitId;
+      cube.dragEnd();
       drag = null;
+      startVacuum(id);          // 没拖动 = 想点这块脏屏上的「吸尘」
       return;
     }
     if (drag && drag.mode === 'twist') {
@@ -1220,6 +1230,12 @@
 
   function renderScreens() {
     const lit = litSet();
+    // 只有挨着玩家的脏屏才画「吸尘」按钮，否则 44 块屏全是按钮太吵
+    const nearSet = new Set([player.screen]);
+    for (const d of ['-u', '+u', '-v', '+v']) {
+      const a = cube.adj[player.screen] && cube.adj[player.screen][d];
+      if (a) nearSet.add(a.nb);
+    }
     const me = cube.screens[player.screen];
     const doorState = {};
     for (const d of ['-u', '+u', '-v', '+v']) {
@@ -1235,6 +1251,7 @@
       st.hover = !!(rotMode !== 'slice' && hoverLayer && s.module.p[hoverLayer.axis] === hoverLayer.layer && !cube.busy);
       st.dark = lit ? !lit.has(s.id) : false;
       st.vacing = state.vacId === s.id;
+      st.near = nearSet.has(s.id);
       st.sig = (st.dark ? 'K' : '') + sigOf(s, st.twisting, st.hover, st.spot);
       if (Art.draw(s, st)) Art.upload(R, s.id);
     }
@@ -1333,7 +1350,7 @@
     el.time.textContent = LV.timed ? fmtTime(Math.max(0, Math.ceil(state.timeLeft))) : fmtTime(state.time);
     const hint = state.hint && performance.now() < state.hint.until ? state.hint : null;
     if (hint) el.obj.lastElementChild.textContent = hint.text;
-    else if (state.dustLeft > 0) el.obj.lastElementChild.textContent = '站在脏屏上吸（按住吸尘 / 点屏上的「吸尘」）—— 还剩 ' + state.dustLeft + ' 块（金币只是加分）';
+    else if (state.dustLeft > 0) el.obj.lastElementChild.textContent = '脏屏走不进去 —— 站到它门口对着吸开，还剩 ' + state.dustLeft + ' 块';
     else if (state.sealedLeft <= 0) el.obj.lastElementChild.textContent = '核心已恢复 —— 全部干净了';
     else if (cube.preview) el.obj.lastElementChild.textContent = '正在转：' + layerName(cube.preview.axis, cube.preview.layer) +
       ' ' + (cube.preview.angle > 1 ? '⟳' : cube.preview.angle < -1 ? '⟲' : '') + '（松手吸附）';
@@ -1349,10 +1366,28 @@
   renderScreens();
   requestAnimationFrame(frame);
 
+  /* 开局把镜头转向"脏屏最多的那一面"，免得玩家一进来看到的全是干净屏 */
+  function faceDirty() {
+    let sum = [0, 0, 0];
+    for (const s of cube.screens) {
+      if (!s.sealed) continue;
+      const g = cube.screenGeometry(s);
+      sum[0] += g.d[0]; sum[1] += g.d[1]; sum[2] += g.d[2];
+    }
+    const len = Math.hypot(sum[0], sum[1], sum[2]);
+    if (len < 1e-3) return;
+    const n = [sum[0] / len, sum[1] / len, sum[2] / len];
+    // cameraEye() = d*(cosφ sinθ, sinφ, cosφ cosθ) → 直接反解出看向 n 的 θ/φ
+    const yaw = Math.atan2(n[0], n[2]);
+    const pitch = Math.asin(Math.max(-1, Math.min(1, n[1])));
+    cam.theta = cam.gtheta = yaw;
+    cam.phi = cam.gphi = Math.max(-1.25, Math.min(1.25, pitch * 0.75 + 0.35));
+  }
+
   function startGame() {
     const wall = document.getElementById('wall');
     if (!wall.classList.contains('show') || state.started) return;
-    
+
     wall.classList.remove('show');
     wall.classList.add('hide');
     state.running = true;
@@ -1363,14 +1398,14 @@
     beep(420, .12, 'square', .04);
   }
   const TIER_TEXT = {
-    1: '一块立方体，6 个面就是 6 块屏幕。跨过一条棱，你就走到另一块屏了 —— 这一关只教这一件事。',
+    1: '一块立方体，6 个面就是 6 块屏幕。跨过一条棱，你就走到另一块屏了。脏的地块走不进去，站在门口对着吸开它。',
     2: '8 个立方块拼成 2×2×2，24 块屏幕。转一层 = 4 块屏一起搬家，门也跟着搬。',
     3: '26 个立方块拼成 3×3×3，54 块屏幕。外三层 + 中间一层都能转 —— 转中层时外层纹丝不动。'
   };
 
   function paintTitle() {
     const blurb = document.querySelector('.wall-card .blurb');
-    if (blurb && TIER_TEXT[N]) blurb.textContent = TIER_TEXT[N] + ' 每条边不一定有门，出口要和隔壁的入口对上才走得过去；封死屏要点屏上的「吸尘」吸干净。';
+    if (blurb && TIER_TEXT[N]) blurb.textContent = TIER_TEXT[N] + ' 每条边不一定有门，出口要和隔壁的入口对上才吸得进去 / 走得过去。';
     const k = document.getElementById('lv-kicker');
     if (k) k.textContent = 'LV.' + LV.lv + ' · ' + LV.name + ' · ' + LV.sub +
       ' · 封死 ' + SEALED_IDS.length + ' 块' + (LV.budget ? ' · 扭面预算 ' + LV.budget : '');

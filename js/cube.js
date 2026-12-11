@@ -225,7 +225,7 @@
       if (!p) return 0;
       this.preview = null;
       const a = p.angle;
-      const snap = Math.abs(a) >= 30;
+      const snap = Math.abs(a) >= 24;
       const to = snap ? Math.sign(a) * 90 : 0;
       this.anim = {
         axis: p.axis, layer: p.layer, set: p.set,
