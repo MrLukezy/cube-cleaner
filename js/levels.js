@@ -12,30 +12,30 @@
 
   const L = [
     // ---- 第一章 · 一维 1×1×1（1 块 · 6 屏 · 12 边，没有层转）----
-    { lv: 1,  n: 1, name: '单块',   sub: '1×1×1', sealed: 0, slimes: 0, coins: 5, clean: 5, budget: 0,  target: 70,  gears: [] },
-    { lv: 2,  n: 1, name: '吸尘',   sub: '1×1×1', sealed: 1, slimes: 0, coins: 4, clean: 4, budget: 0,  target: 80,  gears: [] },
-    { lv: 3,  n: 1, name: '绕棱',   sub: '1×1×1', sealed: 1, slimes: 1, coins: 4, clean: 4, budget: 0,  target: 95,  gears: [] },
-    { lv: 4,  n: 1, name: '霓虹',   sub: '1×1×1', sealed: 2, slimes: 2, coins: 6, clean: 3, budget: 0,  target: 110, gears: ['long'] },
+    { lv: 1,  n: 1, name: '单块',   sub: '1×1×1', slimes: 0, coins: 5, clean: 5, shortcuts: 3, teasers: 0, budget: 0,  target: 70,  gears: [] },
+    { lv: 2,  n: 1, name: '吸尘',   sub: '1×1×1', slimes: 0, coins: 4, clean: 4, shortcuts: 2, teasers: 1, budget: 0,  target: 80,  gears: [] },
+    { lv: 3,  n: 1, name: '绕棱',   sub: '1×1×1', slimes: 1, coins: 4, clean: 4, shortcuts: 2, teasers: 1, budget: 0,  target: 95,  gears: [] },
+    { lv: 4,  n: 1, name: '霓虹',   sub: '1×1×1', slimes: 2, coins: 6, clean: 3, shortcuts: 1, teasers: 2, budget: 0,  target: 110, gears: ['long'] },
 
     // ---- 第二章 · 二维 2×2×2（8 块 · 24 屏 · 48 边 · 6 种层转）----
-    { lv: 5,  n: 2, name: '立方',   sub: '2×2×2', sealed: 3, slimes: 3, coins: 6, clean: 8, budget: 4,  target: 150, gears: [] },
-    { lv: 6,  n: 2, name: '单边门', sub: '2×2×2', sealed: 3, slimes: 4, coins: 6, clean: 7, budget: 5,  target: 180, gears: ['long'] },
-    { lv: 7,  n: 2, name: '磁靴',   sub: '2×2×2', sealed: 3, slimes: 4, coins: 7, clean: 7, budget: 6,  target: 200, gears: ['long', 'boots'] },
-    { lv: 8,  n: 2, name: '贴纸',   sub: '2×2×2', sealed: 4, slimes: 5, coins: 8, clean: 6, budget: 7,  target: 230, gears: ['boots', 'marker'] },
-    { lv: 9,  n: 2, name: '六面',   sub: '2×2×2', sealed: 6, slimes: 5, coins: 8, clean: 5, budget: 8,  target: 260, gears: ['marker', 'repair'] },
-    { lv: 10, n: 2, name: '钥匙',   sub: '2×2×2', sealed: 4, slimes: 6, coins: 9, clean: 6, budget: 9,  target: 280, locked: 1, gears: ['key', 'repair'] },
-    { lv: 11, n: 2, name: '预演',   sub: '2×2×2', sealed: 5, slimes: 6, coins: 9, clean: 5, budget: 10, target: 300, gears: ['marker', 'ghost'] },
-    { lv: 12, n: 2, name: '巡逻',   sub: '2×2×2', sealed: 4, slimes: 8, coins: 9, clean: 5, budget: 11, target: 320, gears: ['boots', 'slow'] },
+    { lv: 5,  n: 2, name: '立方',   sub: '2×2×2', slimes: 3, coins: 6, clean: 8, shortcuts: 4, teasers: 2, budget: 4,  target: 150, gears: [] },
+    { lv: 6,  n: 2, name: '单边门', sub: '2×2×2', slimes: 4, coins: 6, clean: 7, shortcuts: 4, teasers: 3, budget: 5,  target: 180, gears: ['long'] },
+    { lv: 7,  n: 2, name: '磁靴',   sub: '2×2×2', slimes: 4, coins: 7, clean: 7, shortcuts: 3, teasers: 3, budget: 6,  target: 200, gears: ['long', 'boots'] },
+    { lv: 8,  n: 2, name: '贴纸',   sub: '2×2×2', slimes: 5, coins: 8, clean: 6, shortcuts: 3, teasers: 4, budget: 7,  target: 230, gears: ['boots', 'marker'] },
+    { lv: 9,  n: 2, name: '六面',   sub: '2×2×2', slimes: 5, coins: 8, clean: 6, shortcuts: 2, teasers: 4, budget: 8,  target: 260, gears: ['marker', 'repair'] },
+    { lv: 10, n: 2, name: '钥匙',   sub: '2×2×2', slimes: 6, coins: 9, clean: 5, shortcuts: 2, teasers: 5, budget: 9,  target: 280, locked: 1, gears: ['key', 'repair'] },
+    { lv: 11, n: 2, name: '预演',   sub: '2×2×2', slimes: 6, coins: 9, clean: 5, shortcuts: 1, teasers: 6, budget: 10, target: 300, gears: ['marker', 'ghost'] },
+    { lv: 12, n: 2, name: '巡逻',   sub: '2×2×2', slimes: 8, coins: 9, clean: 4, shortcuts: 1, teasers: 6, budget: 11, target: 320, gears: ['boots', 'slow'] },
 
     // ---- 第三章 · 三维 3×3×3（27 块 · 54 屏 · 108 边 · 9 种层转，含中层）----
-    { lv: 13, n: 3, name: '三阶',   sub: '3×3×3', sealed: 5, slimes: 6, coins: 10, clean: 10, budget: 10, target: 330, gears: ['long', 'repair'] },
-    { lv: 14, n: 3, name: '中层',   sub: '3×3×3', sealed: 6, slimes: 6, coins: 10, clean: 9, budget: 12, target: 360, gears: ['marker', 'boots'] },
-    { lv: 15, n: 3, name: '54屏',   sub: '3×3×3', sealed: 9, slimes: 7, coins: 12, clean: 8, budget: 13, target: 400, locked: 1, gears: ['marker', 'ghost'] },
-    { lv: 16, n: 3, name: '拼图王', sub: '3×3×3', sealed: 6, slimes: 8, coins: 12, clean: 8, budget: 14, target: 420, gears: ['boots', 'slow'] },
-    { lv: 17, n: 3, name: '限时',   sub: '3×3×3', sealed: 5, slimes: 7, coins: 10, clean: 8, budget: 15, target: 430, timed: 120, gears: ['slow', 'repair'] },
-    { lv: 18, n: 3, name: '断电',   sub: '3×3×3', sealed: 4, slimes: 6, coins: 10, clean: 8, budget: 16, target: 450, dark: true, gears: ['marker', 'repair'] },
-    { lv: 19, n: 3, name: '分岔',   sub: '3×3×3', sealed: 7, slimes: 8, coins: 14, clean: 7, budget: 17, target: 480, gears: ['boots', 'ghost'] },
-    { lv: 20, n: 3, name: '总检',   sub: '3×3×3', sealed: 8, slimes: 9, coins: 14, clean: 6, budget: 18, target: 520, gears: ['marker', 'boots', 'repair'] }
+    { lv: 13, n: 3, name: '三阶',   sub: '3×3×3', slimes: 6, coins: 10, clean: 12, shortcuts: 4, teasers: 4, budget: 10, target: 330, gears: ['long', 'repair'] },
+    { lv: 14, n: 3, name: '中层',   sub: '3×3×3', slimes: 6, coins: 10, clean: 11, shortcuts: 3, teasers: 5, budget: 12, target: 360, gears: ['marker', 'boots'] },
+    { lv: 15, n: 3, name: '54屏',   sub: '3×3×3', slimes: 7, coins: 12, clean: 10, shortcuts: 3, teasers: 6, budget: 13, target: 400, locked: 1, gears: ['marker', 'ghost'] },
+    { lv: 16, n: 3, name: '拼图王', sub: '3×3×3', slimes: 8, coins: 12, clean: 9, shortcuts: 2, teasers: 6, budget: 14, target: 420, gears: ['boots', 'slow'] },
+    { lv: 17, n: 3, name: '限时',   sub: '3×3×3', slimes: 7, coins: 10, clean: 8, shortcuts: 2, teasers: 7, budget: 15, target: 430, timed: 120, gears: ['slow', 'repair'] },
+    { lv: 18, n: 3, name: '断电',   sub: '3×3×3', slimes: 6, coins: 10, clean: 8, shortcuts: 1, teasers: 8, budget: 16, target: 450, dark: true, gears: ['marker', 'repair'] },
+    { lv: 19, n: 3, name: '分岔',   sub: '3×3×3', slimes: 8, coins: 14, clean: 7, shortcuts: 1, teasers: 8, budget: 17, target: 480, gears: ['boots', 'ghost'] },
+    { lv: 20, n: 3, name: '总检',   sub: '3×3×3', slimes: 9, coins: 14, clean: 6, shortcuts: 0, teasers: 9, budget: 18, target: 520, gears: ['marker', 'boots', 'repair'] }
   ];
 
   const GEAR_INFO = {

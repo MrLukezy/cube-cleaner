@@ -90,15 +90,19 @@
   })();
 
   // 封死屏：按关卡 id 做种子，从非出生屏里挑 LV.sealed 块（同一关永远同一张图）
-  const SEALED_IDS = (() => {
-    const r = seeded(LV.lv * 977 + 31);
+  /* 上锁屏（要万能钥匙开）：按关卡 id 做种子挑，同一关永远同一张图 */
+  const LOCKED_IDS = (() => {
+    const n = LV.locked || 0;
+    if (!n) return [];
+    const r = seeded(LV.lv * 613 + 41);
     const pool = cube.screens.filter(s => s.id !== 0).map(s => s.id);
     for (let i = pool.length - 1; i > 0; i--) {
       const j = Math.floor(r() * (i + 1));
       const t = pool[i]; pool[i] = pool[j]; pool[j] = t;
     }
-    return pool.slice(0, Math.min(LV.sealed, pool.length));
+    return pool.slice(0, Math.min(n, pool.length));
   })();
+  const SEALED_IDS = [];   // 旧概念：现在"脏屏"就是封死，按尘土算
 
   /* 门位：每条边开 / 不开。先长一棵生成树保证初始布局走得通，再随机加一批岔路 */
   // 关卡合法性自检：联通性 / 每个封死屏都有吸尘入口 / 解封后全图连通
@@ -146,116 +150,76 @@
 
   function buildDoors(startId) {
     const doors = cube.screens.map(() => ({ '-u': false, '+u': false, '-v': false, '+v': false }));
-    const tree = (from, skipSealed) => {
-      const seen = new Set([from]); const q = [from];
-      while (q.length) {
-        const cur = q.shift();
-        for (const d of EDGES) {
-          const a = cube.adj[cur] && cube.adj[cur][d];
-          if (!a || seen.has(a.nb)) continue;
-          if (skipSealed && cube.screens[a.nb].sealed) continue;
-          seen.add(a.nb);
-          doors[cur][d] = true;
-          doors[a.nb][a.type] = true;
-          q.push(a.nb);
-        }
+    const rnd = seeded(LV.lv * 131 + startId * 13 + 7);
+    const isOpen = (id, d) => !!doors[id][d];
+    const deg = (id, seen) => {
+      let n = 0;
+      for (const d of EDGES) {
+        const a = cube.adj[id] && cube.adj[id][d];
+        if (a && !seen.has(a.nb)) n++;
       }
-      return seen;
+      return n;
     };
-    // 1) 只连没被封死的屏：保证一开始就有一张能走通的网
-    let seen = tree(startId, true);
-    // 2) 万一有非封死屏没连上（被封死的屏把它隔开了），补一条穿过去的路径
-    for (const s of cube.screens) {
-      if (seen.has(s.id) || s.sealed) continue;
-      const prev = { [startId]: null };
-      const q = [startId];
-      while (q.length) {
-        const cur = q.shift();
-        if (cur === s.id) break;
-        for (const d of EDGES) {
-          const a = cube.adj[cur] && cube.adj[cur][d];
-          if (!a || a.nb in prev) continue;
-          prev[a.nb] = [cur, d, a.type];
-          q.push(a.nb);
-        }
+
+    /* 1) 随机化 DFS 生成树：一条一条"走廊"，不是到处互通。
+          只有 屏数-1 条边有门，走到头就得原路退回来 —— 这是难度的地基。
+          挑下一个邻居时优先走"死路"（未访问邻居少的），走廊就会更长。 */
+    const seen = new Set([startId]);
+    const stack = [startId];
+    while (stack.length) {
+      const cur = stack[stack.length - 1];
+      const cands = [];
+      for (const d of EDGES) {
+        const a = cube.adj[cur] && cube.adj[cur][d];
+        if (a && !seen.has(a.nb)) cands.push([d, a]);
       }
-      let cur = s.id;
-      while (prev[cur]) {
-        const [p, d, t] = prev[cur];
-        doors[p][d] = true; doors[cur][t] = true;
-        seen.add(cur); seen.add(p);
-        cur = p;
-      }
+      if (!cands.length) { stack.pop(); continue; }
+      cands.sort((x, y) => deg(x[1].nb, seen) - deg(y[1].nb, seen) || (rnd() - 0.5));
+      const [d, a] = cands[0];
+      doors[cur][d] = true;
+      doors[a.nb][a.type] = true;
+      seen.add(a.nb);
+      stack.push(a.nb);
     }
-    // 3) 封死的屏：解封后当路口用，四条边都给门；但**至少要有一个人能站着吸的门口**
-    for (const s of cube.screens) {
-      if (!s.sealed) continue;
-      for (const d of EDGES) doors[s.id][d] = true;
-      // 对面那一侧也开一条（挑 id 最小的未封死邻居，保证它在连通网里）
-      const cands = EDGES.map(d => cube.adj[s.id][d]).filter(a => a && !cube.screens[a.nb].sealed);
-      if (cands.length) {
-        cands.sort((x, y) => x.nb - y.nb);
-        doors[cands[0].nb][cands[0].type] = true;
-      }
-    }
-    // 4) 随机补一批互通的门（成对开，单边开没有意义）
-    const r = seeded(LV.lv * 131 + startId * 13 + 7);
-    const pairs = [];
+
+    /* 2) 每条还没开门的边，收集起来备用 */
+    const free = [];
     for (const s of cube.screens) {
       for (const d of EDGES) {
         const a = cube.adj[s.id] && cube.adj[s.id][d];
-        if (!a || s.id >= a.nb) continue;
-        pairs.push([s.id, d, a.nb, a.type]);
+        if (!a || s.id > a.nb) continue;
+        if (isOpen(s.id, d) || isOpen(a.nb, a.type)) continue;
+        free.push([s.id, d, a.nb, a.type]);
       }
     }
-    for (const [s1, d1, s2, d2] of pairs) {
-      if (doors[s1][d1] && doors[s2][d2]) continue;
-      if (r() < 0.26) { doors[s1][d1] = true; doors[s2][d2] = true; }
+    for (let i = free.length - 1; i > 0; i--) {
+      const j = Math.floor(rnd() * (i + 1));
+      const t = free[i]; free[i] = free[j]; free[j] = t;
     }
-    // 5) 单边门：我这边开着、对面那堵墙却没有门 —— 走不过去，只能扭一层换个对接
-    const r2 = seeded(LV.lv * 317 + startId * 31 + 5);
-    const edges = [];                                    // 每条边只取一次，只开"一侧"
-    for (const s of cube.screens) {
-      if (s.sealed) continue;
-      for (const d of EDGES) {
-        const a = cube.adj[s.id] && cube.adj[s.id][d];
-        if (!a || doors[s.id][d] || doors[a.nb][a.type]) continue;
-        if (cube.screens[a.nb].sealed) continue;
-        const mine = [s.id, d], theirs = [a.nb, a.type];
-        if (s.id > a.nb && s.id !== startId) continue;   // 去重；出生点优先作为开门的一侧
-        edges.push(s.id > a.nb ? { open: theirs, shut: mine } : { open: mine, shut: theirs });
-      }
+
+    /* 3) 捷径：成对开几扇，让路好走一点（难度低的关给得多，越往后越少） */
+    const shortcuts = Math.min(LV.shortcuts || 0, free.length);
+    for (let i = 0; i < shortcuts; i++) {
+      const [s1, d1, s2, d2] = free.pop();
+      doors[s1][d1] = true; doors[s2][d2] = true;
     }
-    for (let i = edges.length - 1; i > 0; i--) {          // 洗牌，抽固定扇数，结果可复现
-      const j = Math.floor(r2() * (i + 1));
-      const t = edges[i]; edges[i] = edges[j]; edges[j] = t;
-    }
-    const taken = edges.slice(0, Math.min(10, edges.length));
-    for (const e of taken) doors[e.open[0]][e.open[1]] = true;
-    // 出生点必定留一扇"对不上"的门，开局就能看懂这条规则
-    if (!taken.some(e => e.open[0] === startId)) {
-      const e = edges.find(e => e.open[0] === startId || e.shut[0] === startId);
-      if (e) doors[e.open[0]][e.open[1]] = true;
+
+    /* 4) 单边门：只开一侧，另一侧是墙 —— 走不过去，得扭一层换个对接。
+          越往后越多，这是主要的难度来源之一 */
+    const teasers = Math.min(LV.teasers || 0, free.length);
+    for (let i = 0; i < teasers; i++) {
+      const [s1, d1] = free.pop();
+      doors[s1][d1] = true;
     }
     return doors;
   }
 
-  const LOCKED_IDS = (() => {
-    const k = LV.locked || 0;
-    if (!k) return [];
-    const r = seeded(LV.lv * 613 + 7);
-    const pool = cube.screens.filter(s => s.id !== 0 && SEALED_IDS.indexOf(s.id) < 0).map(s => s.id);
-    for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); const t = pool[i]; pool[i] = pool[j]; pool[j] = t; }
-    return pool.slice(0, Math.min(k, pool.length));
-  })();
-
   for (const s of cube.screens) {
     s.locked = LOCKED_IDS.indexOf(s.id) >= 0;
-    s.sealed = SEALED_IDS.indexOf(s.id) >= 0 || s.locked;   // 门设计用
   }
   const doors = buildDoors(START_ID);
 
-  /* 开局就干净的那几块：从出生屏沿"两边都有门"的边 BFS，最近的 N 块 */
+  /* 开局就干净的那几块：从出生屏沿"两边都有门"的边 BFS，最远的 N 块 */
   const CLEAN = (() => {
     const want = Math.max(1, Math.min(cube.screens.length, LV.clean || 1));
     // 按"两边都有门"的边做 BFS，算出每块屏到出生点的门距
@@ -1435,18 +1399,27 @@
     3: '26 个立方块拼成 3×3×3，54 块屏幕。外三层 + 中间一层都能转 —— 转中层时外层纹丝不动。'
   };
 
+  /* 难度：按 尺寸 / 开局干净比例 / 捷径 / 单边门 / 特殊规则 算一个 1-5 星 */
+  function diffOf(L) {
+    // 20 关正好五段，每 4 关加一星；实际难度也按这条曲线配（尺寸 / 要清的块数 / 捷径 / 单边门）
+    return Math.max(1, Math.min(5, 1 + Math.floor((L.lv - 1) / 4)));
+  }
+  const STARS = (n) => '★'.repeat(n) + '☆'.repeat(5 - n);
+
   function paintTitle() {
     const blurb = document.querySelector('.wall-card .blurb');
     if (blurb && TIER_TEXT[N]) blurb.textContent = TIER_TEXT[N] + ' 每条边不一定有门，出口要和隔壁的入口对上才吸得进去 / 走得过去。';
     const k = document.getElementById('lv-kicker');
     if (k) k.textContent = 'LV.' + LV.lv + ' · ' + LV.name + ' · ' + LV.sub +
-      ' · 封死 ' + SEALED_IDS.length + ' 块' + (LV.budget ? ' · 扭面预算 ' + LV.budget : '');
+      ' · 难度 ' + STARS(diffOf(LV)) + ' · 要清 ' + Math.max(0, cube.screens.length - (LV.clean || 1)) + ' 块';
     const grid = document.getElementById('lv-grid');
     if (grid) {
       grid.innerHTML = '';
       for (const L of LEVELS) {
         const b = document.createElement('button');
-        b.textContent = L.lv + ' ' + L.name;
+        b.innerHTML = '<b>' + L.lv + '</b> ' + L.name +
+          '<i style="display:block;font-style:normal;font-size:9px;opacity:.62;letter-spacing:1px">' +
+          STARS(diffOf(L)) + '</i>';
         if (L.lv > progress) b.className = 'locked';
         else if (L.lv < progress) b.className = 'done';
         if (L.lv === LV.lv) b.className = (b.className + ' now').trim();
