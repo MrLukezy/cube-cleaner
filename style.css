@@ -255,3 +255,14 @@ body{
 
 /* 顶部小字提示已改成飘字 */
 #objective{display:none !important}
+
+/* 大号「吸尘」键：站在门口就位时呼吸提示 */
+@keyframes vacReady{
+  0%,100%{box-shadow:0 6px 22px rgba(0,0,0,.45),0 0 0 0 rgba(255,206,110,.55)}
+  50%{box-shadow:0 6px 22px rgba(0,0,0,.45),0 0 0 14px rgba(255,206,110,0)}
+}
+#pad button#btn-vac.ready{
+  border-color:#ffce6e;color:#fff6e0;
+  background:radial-gradient(circle at 50% 40%, rgba(255,206,110,.55), rgba(44,28,6,.94) 72%);
+  animation:vacReady 1.15s ease-out infinite;
+}

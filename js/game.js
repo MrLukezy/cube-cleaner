@@ -1239,7 +1239,24 @@
       doorState[d] = !me.doors[d] ? 0 : (doorAligned(player.screen, d) ? 2 : 1);
     }
     const twSet = cube.preview ? cube.preview.set : (cube.anim ? cube.anim.set : null);
-    const st = { t: state.t, ents, player, sig: '', doors: null, reach: false, twisting: false };
+    // 玩家是不是正站在某个门口、对着一块能吸的脏屏 —— 这种"就位"状态要给明显的提示
+    let vacAim = null;
+    if (state.running && !cube.busy) {
+      for (const d of ['-u', '+u', '-v', '+v']) {
+        const a = cube.adj[player.screen] && cube.adj[player.screen][d];
+        if (!a) continue;
+        const nb = cube.screens[a.nb];
+        if (nb.sealed && !nb.locked && vacReach(nb.id)) { vacAim = { dir: d, id: nb.id }; break; }
+      }
+    }
+    if (vacAim && (!state.vacAim || state.vacAim.id !== vacAim.id) && state.vacId == null) {
+      sayHint('就位了 —— 按住「吸尘」把这块吸开', 'warn');
+    }
+    state.vacAim = vacAim;
+    const bv = document.getElementById('btn-vac');
+    if (bv) bv.classList.toggle('ready', !!vacAim && state.vacId == null);
+    const st = { t: state.t, ents, player, sig: '', doors: null, reach: false, twisting: false,
+                 vacAim: null, vacTarget: vacAim ? vacAim.id : null };
     for (const s of cube.screens) {
       st.doors = s.id === player.screen ? doorState : null;
       st.reach = s.sealed ? vacReach(s.id) : false;
@@ -1249,6 +1266,7 @@
       st.dark = lit ? !lit.has(s.id) : false;
       st.vacing = state.vacId === s.id;
       st.near = nearSet.has(s.id);
+      st.vacAim = s.id === player.screen ? vacAim : null;
       st.sig = (st.dark ? 'K' : '') + sigOf(s, st.twisting, st.hover, st.spot);
       if (Art.draw(s, st)) Art.upload(R, s.id);
     }

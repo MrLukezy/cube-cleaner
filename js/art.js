@@ -281,7 +281,7 @@
     // 尘土：整块屏都是脏的。清洁度 = screen.work（0→1），越清越透
     if (screen.sealed || screen.dust > 0) {
       const onTile = !!(st.player && st.player.screen === screen.id);
-      drawGrime(ctx, screen, wave, st.reach || onTile, onTile || st.near, st.vacing);
+      drawGrime(ctx, screen, wave, st.reach || onTile, onTile || st.near, st.vacing, st.vacTarget === screen.id);
       if (screen.sealed) {
         ctx.fillStyle = 'rgba(3,8,10,.34)';
         ctx.fillRect(0, 0, TILE, TILE);
@@ -307,6 +307,33 @@
     }
     if (st.player && st.player.screen === screen.id) {
       drawBot(ctx, st.player.u * TILE, st.player.v * TILE, st.player, wave);
+    }
+
+    /* 站在门口、对着一块能吸的脏屏：把这条门框刷成呼吸光 + 写清"按住吸尘"
+       —— 玩家常常不知道"我已经就位了"，这是最关键的一步提示 */
+    if (st.vacAim) {
+      const d = st.vacAim.dir, th = 34;
+      const g = ctx.createLinearGradient(
+        d === '-u' ? 0 : d === '+u' ? TILE : 0, d === '-v' ? 0 : d === '+v' ? TILE : 0,
+        d === '-u' ? th : d === '+u' ? TILE - th : 0, d === '-v' ? th : d === '+v' ? TILE - th : 0);
+      const a = 0.45 + 0.35 * Math.sin(wave * 5);
+      g.addColorStop(0, 'rgba(255,206,110,' + a.toFixed(3) + ')');
+      g.addColorStop(1, 'rgba(255,206,110,0)');
+      ctx.save();
+      ctx.fillStyle = g;
+      if (d === '-v') ctx.fillRect(0, 0, TILE, th);
+      else if (d === '+v') ctx.fillRect(0, TILE - th, TILE, th);
+      else if (d === '-u') ctx.fillRect(0, 0, th, TILE);
+      else ctx.fillRect(TILE - th, 0, th, TILE);
+      ctx.setLineDash([10, 8]);
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = 'rgba(255,214,130,' + (0.6 + 0.35 * Math.sin(wave * 5)).toFixed(3) + ')';
+      if (d === '-v') { ctx.beginPath(); ctx.moveTo(0, 4); ctx.lineTo(TILE, 4); ctx.stroke(); }
+      else if (d === '+v') { ctx.beginPath(); ctx.moveTo(0, TILE - 4); ctx.lineTo(TILE, TILE - 4); ctx.stroke(); }
+      else if (d === '-u') { ctx.beginPath(); ctx.moveTo(4, 0); ctx.lineTo(4, TILE); ctx.stroke(); }
+      else { ctx.beginPath(); ctx.moveTo(TILE - 4, 0); ctx.lineTo(TILE - 4, TILE); ctx.stroke(); }
+      ctx.setLineDash([]);
+      ctx.restore();
     }
 
 
@@ -347,7 +374,7 @@
     }
   }
 
-  function drawGrime(ctx, screen, wave, reach, onTile, vacing) {
+  function drawGrime(ctx, screen, wave, reach, onTile, vacing, hot) {
     const r = rng(screen.id + 7);
     // 尘土越厚越不透明；清的过程中整块地逐渐露出来
     const left = screen.sealed ? 1 : Math.max(0, 1 - (screen.work || 0));
@@ -384,8 +411,13 @@
     // 脏屏统一套一圈琥珀虚线框：一眼看出"这块进不去、要吸"
     if (!screen.sealed) { /* 这里 sealed 已在上面判断过，走到这说明是脏屏 */ }
     ctx.save();
+    if (hot) {                                   // 玩家正对着这块：加一圈实心呼吸光
+      ctx.lineWidth = 10;
+      ctx.strokeStyle = 'rgba(255,214,120,' + (0.3 + 0.25 * Math.sin(wave * 5)).toFixed(3) + ')';
+      ctx.strokeRect(3, 3, TILE - 6, TILE - 6);
+    }
     ctx.setLineDash([9, 7]);
-    ctx.lineWidth = 3;
+    ctx.lineWidth = hot ? 6 : 3;
     ctx.strokeStyle = 'rgba(255,196,92,' + (0.6 + 0.3 * Math.sin(wave * 2.6 + screen.id)).toFixed(3) + ')';
     ctx.lineWidth = 4;
     ctx.strokeRect(6, 6, TILE - 12, TILE - 12);
