@@ -220,10 +220,12 @@
   }
   const doors = buildDoors(START_ID);
 
-  /* 开局就干净的那几块：从出生屏沿"两边都有门"的边 BFS，最远的 N 块 */
-  const CLEAN = (() => {
-    const want = Math.max(1, Math.min(cube.screens.length, LV.clean || 1));
-    // 按"两边都有门"的边做 BFS，算出每块屏到出生点的门距
+  /* 谁一开始是脏的？
+     1) 按"两边都有门"的边算门距 —— 出生点 0，走一步 +1
+     2) 脏屏只从"离出生点足够远"的屏里挑（LV.delay = 最少隔几道门），
+        这样前中期都得先走一段、扭几层才碰得到第一块脏屏
+     3) 从这片远处里挑最近的几块，取够 LV.dust 块 —— 脏屏就像从远处漫过来的一圈 */
+  const DUST_DIST = (() => {
     const dist = new Map([[START_ID, 0]]);
     const q = [START_ID];
     while (q.length) {
@@ -237,14 +239,36 @@
         q.push(a.nb);
       }
     }
-    // 出生点必干净；其余干净名额给"离得最远"的屏 ——
-    // 这样开局紧挨着玩家的就是脏屏，一眼就能看到要吸什么
-    const rest = cube.screens.map(s => s.id).filter(id => id !== START_ID)
-      .sort((a, b) => (dist.get(b) ?? -1) - (dist.get(a) ?? -1));
-    const set = new Set([START_ID]);
-    for (const id of rest) { if (set.size >= want) break; set.add(id); }
-    return set;
+    return dist;
   })();
+
+  const DIRTY = (() => {
+    const dist = (id) => DUST_DIST.has(id) ? DUST_DIST.get(id) : 99;
+    const want = Math.max(1, Math.min(cube.screens.length - 1, LV.dust || 1));
+    const delay = LV.delay || 0;
+    /* 前几关（delay=0）优先挑"开局镜头看得到的面"上的脏屏，
+       否则 L1 那块唯一的脏屏常常躲在背面，玩家一进来看不到要清什么 */
+    const eye = [Math.cos(0.52) * Math.sin(0.62), Math.sin(0.52), Math.cos(0.52) * Math.cos(0.62)];
+    const visible = new Map();
+    for (const s of cube.screens) {
+      const g = cube.screenGeometry(s);
+      visible.set(s.id, g.d[0] * eye[0] + g.d[1] * eye[1] + g.d[2] * eye[2] > 0.15);
+    }
+    const preferVisible = (LV.delay || 0) === 0;
+    const near = cube.screens.map(s => s.id)
+      .filter(id => id !== START_ID)
+      .sort((a, b) => (preferVisible && visible.get(a) !== visible.get(b)
+                        ? (visible.get(a) ? -1 : 1)
+                        : dist(a) - dist(b)) || a - b);   // 近的在前
+    const far = near.filter(id => dist(id) >= delay);    // "隔够多道门"的那一片
+    const pick = [];
+    for (const id of far) { if (pick.length >= want) break; pick.push(id); }
+    // 够远的屏不够数量时，退回次近的，保证脏屏数量达标
+    for (const id of near) { if (pick.length >= want) break; if (!pick.includes(id)) pick.push(id); }
+    return new Set(pick);
+  })();
+
+  const CLEAN = new Set(cube.screens.map(s => s.id).filter(id => !DIRTY.has(id)));
 
   for (const s of cube.screens) {
     s.doors = doors[s.id];
@@ -1417,7 +1441,7 @@
     if (blurb && TIER_TEXT[N]) blurb.textContent = TIER_TEXT[N] + ' 每条边不一定有门，出口要和隔壁的入口对上才吸得进去 / 走得过去。';
     const k = document.getElementById('lv-kicker');
     if (k) k.textContent = 'LV.' + LV.lv + ' · ' + LV.name + ' · ' + LV.sub +
-      ' · 难度 ' + STARS(diffOf(LV)) + ' · 要清 ' + Math.max(0, cube.screens.length - (LV.clean || 1)) + ' 块';
+      ' · 难度 ' + STARS(diffOf(LV)) + ' · 要清 ' + state.dustLeft + ' 块 / 共 ' + cube.screens.length + ' 块';
     const grid = document.getElementById('lv-grid');
     if (grid) {
       grid.innerHTML = '';
